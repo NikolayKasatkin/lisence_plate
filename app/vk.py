@@ -1,107 +1,181 @@
+import asyncio
 import logging
 from pathlib import Path
+from urllib.parse import urlparse
 
 import httpx
 
-from app.config import (
-    FILES_DIR,
-    VK_CALLBACK_BASE_URL,
-    VK_CONFIRMATION_CODES,
-    VK_ENABLED,
-    VK_GROUPS,
-    VK_GROUP_SECRETS,
-    VK_TOKEN,
-)
+from app.config import VK_ENABLED, VK_GROUPS, VK_POLL_INTERVAL, VK_TOKEN, FILES_DIR
 from app.database import save_file, save_message
 from app.notifier import send_media, send_text
 
 logger = logging.getLogger(__name__)
 
-
-def _largest_photo_url(photo):
-    sizes = photo.get("sizes") or []
-    if not sizes:
-        return None
-    return max(sizes, key=lambda x: (x.get("width", 0) * x.get("height", 0))).get("url")
+API_URL = "https://api.vk.com/method"
+API_VERSION = "5.199"
 
 
-async def _download(url: str, path: str):
-    async with httpx.AsyncClient(timeout=180, follow_redirects=True) as client:
-        response = await client.get(url)
+class VKParser:
+    def __init__(self):
+        self.client = httpx.AsyncClient(timeout=30)
+        self.groups: dict[str, int] = {}
+        self.last_ids: dict[int, int] = {}
+
+    async def api(self, method: str, **params):
+        params.update({"access_token": VK_TOKEN, "v": API_VERSION})
+        response = await self.client.get(f"{API_URL}/{method}", params=params)
         response.raise_for_status()
-        Path(path).write_bytes(response.content)
+        payload = response.json()
+        if "error" in payload:
+            error = payload["error"]
+            raise RuntimeError(
+                f"VK API {error.get('error_code')}: {error.get('error_msg')}"
+            )
+        return payload["response"]
 
+    async def resolve_groups(self):
+        if not VK_GROUPS:
+            logger.warning("VK_GROUPS is empty")
+            return
 
-def _attachment_media(attachment):
-    if attachment.get("type") == "photo" and attachment.get("photo"):
-        return _largest_photo_url(attachment["photo"]), "photo"
-    return None, None
+        for value in VK_GROUPS:
+            try:
+                response = await self.api("groups.getById", group_id=value)
+                groups = response.get("groups", [])
+                if not groups:
+                    logger.error("VK group not found: %s", value)
+                    continue
+                group = groups[0]
+                group_id = int(group["id"])
+                name = group.get("screen_name") or value
+                self.groups[name] = group_id
+                logger.info("VK group: %s (id=%s)", name, group_id)
+            except Exception:
+                logger.exception("Cannot resolve VK group: %s", value)
 
+    async def latest_posts(self, group_id: int, count: int = 20):
+        response = await self.api(
+            "wall.get",
+            owner_id=-abs(group_id),
+            count=count,
+            filter="owner",
+        )
+        return response.get("items", [])
 
-async def process_wall_post(event: dict):
-    group_id = int(event.get("group_id", 0))
-    if group_id not in VK_GROUPS:
-        logger.info("Ignoring VK group %s: not in VK_GROUPS", group_id)
-        return
+    @staticmethod
+    def best_photo_url(attachment):
+        if attachment.get("type") != "photo":
+            return None
+        sizes = attachment.get("photo", {}).get("sizes", [])
+        if not sizes:
+            return None
+        best = max(sizes, key=lambda s: (s.get("width", 0), s.get("height", 0)))
+        return best.get("url")
 
-    obj = event.get("object") or {}
-    post_id = int(obj.get("id", 0))
-    if not post_id:
-        return
+    async def download_photos(self, post: dict, group_id: int, post_id: int):
+        directory = Path(FILES_DIR) / "vk" / str(group_id) / str(post_id)
+        directory.mkdir(parents=True, exist_ok=True)
+        result = []
 
-    text = obj.get("text") or ""
-    source = f"VK group {group_id}"
+        order = 0
+        for attachment in post.get("attachments", []):
+            url = self.best_photo_url(attachment)
+            if not url:
+                continue
 
-    parent_id = save_message("vk", group_id, str(group_id), post_id, text or None)
-    if parent_id is None:
-        logger.info("Already processed VK post %s/%s", group_id, post_id)
-        return
+            order += 1
+            suffix = Path(urlparse(url).path).suffix or ".jpg"
+            path = directory / f"{order}{suffix}"
 
-    media_items = []
-    attachments = obj.get("attachments") or []
-    directory = Path(FILES_DIR) / "vk" / str(group_id) / str(post_id)
-    directory.mkdir(parents=True, exist_ok=True)
+            response = await self.client.get(url)
+            response.raise_for_status()
+            path.write_bytes(response.content)
+            result.append((str(path), "photo"))
 
-    order = 0
-    for attachment in attachments:
-        url, kind = _attachment_media(attachment)
-        if not url:
-            continue
-        order += 1
-        extension = ".jpg"
-        path = directory / f"{order}{extension}"
+        return result
+
+    async def process_post(self, group_name: str, group_id: int, post: dict):
+        post_id = int(post["id"])
+        text = post.get("text") or ""
+
+        db_id = save_message(
+            "vk", group_id, group_name, post_id, text or None
+        )
+        if db_id is None:
+            return
+
+        media = await self.download_photos(post, group_id, post_id)
+
+        for order, (path, file_type) in enumerate(media, start=1):
+            save_file(
+                db_id,
+                path.replace("/app", ""),
+                file_type,
+                order,
+            )
+
+        source = f"https://vk.ru/{group_name}?w=wall-{abs(group_id)}_{post_id}"
+        if media:
+            await send_media(source, text, media)
+        else:
+            await send_text(source, text)
+
+        logger.info("VK post processed: %s/%s", group_name, post_id)
+
+    async def poll_group(self, group_name: str, group_id: int):
+        posts = await self.latest_posts(group_id)
+        if not posts:
+            return
+
+        posts.sort(key=lambda x: int(x["id"]))
+        latest_id = int(posts[-1]["id"])
+
+        if group_id not in self.last_ids:
+            # Do not dump the existing wall on first startup.
+            self.last_ids[group_id] = latest_id
+            logger.info(
+                "VK initial position: %s post_id=%s",
+                group_name,
+                latest_id,
+            )
+            return
+
+        last_id = self.last_ids[group_id]
+        new_posts = [p for p in posts if int(p["id"]) > last_id]
+
+        for post in new_posts:
+            await self.process_post(group_name, group_id, post)
+            self.last_ids[group_id] = int(post["id"])
+
+    async def run(self):
+        if not VK_ENABLED:
+            logger.info("VK parser disabled")
+            return
+        if not VK_TOKEN:
+            logger.error("VK_ENABLED=true but VK_TOKEN is empty")
+            return
+
+        await self.resolve_groups()
+        if not self.groups:
+            logger.error("No VK groups resolved")
+            return
+
+        logger.info(
+            "VK polling started: groups=%s interval=%ss",
+            list(self.groups.keys()), VK_POLL_INTERVAL,
+        )
+
         try:
-            await _download(url, str(path))
-        except Exception:
-            logger.exception("Failed to download VK attachment: %s", url)
-            continue
-
-        link = "/" + str(path.relative_to("/app")).replace("\\", "/")
-        save_file(parent_id, link, kind, order)
-        media_items.append((str(path), kind))
-
-    if media_items:
-        await send_media(source, text, media_items)
-    else:
-        await send_text(source, text)
+            while True:
+                for group_name, group_id in self.groups.items():
+                    try:
+                        await self.poll_group(group_name, group_id)
+                    except Exception:
+                        logger.exception("VK polling failed for %s", group_name)
+                await asyncio.sleep(VK_POLL_INTERVAL)
+        finally:
+            await self.client.aclose()
 
 
-def callback_confirmation(group_id: int):
-    return VK_CONFIRMATION_CODES.get(group_id)
-
-
-def verify_secret(group_id: int, secret: str | None):
-    expected = VK_GROUP_SECRETS.get(group_id)
-    return not expected or expected == secret
-
-
-def is_enabled():
-    return VK_ENABLED and bool(VK_GROUPS)
-
-
-def callback_info():
-    return {
-        "enabled": is_enabled(),
-        "groups": sorted(VK_GROUPS),
-        "callback_url": f"{VK_CALLBACK_BASE_URL.rstrip('/')}/vk/callback" if VK_CALLBACK_BASE_URL else "/vk/callback",
-    }
+async def start_vk():
+    await VKParser().run()

@@ -8,6 +8,11 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
+COPY init.sql ./init.sql
+COPY migration.sql ./migration.sql
+
 RUN mkdir -p /app/storage/files /app/session
+
+EXPOSE 8000
 
 CMD ["python", "-m", "app.main"]
