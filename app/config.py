@@ -24,3 +24,8 @@ DATABASE_URL = f"postgresql://{POSTGRES_USER}:{POSTGRES_PASSWORD}@{POSTGRES_HOST
 
 ALBUM_WAIT_SECONDS = float(os.environ.get("ALBUM_WAIT_SECONDS", "1.5"))
 FILES_DIR = "/app/storage/files"
+
+SPECNOMER_API_URL = os.getenv(
+    "SPECNOMER_API_URL",
+    "http://specnomer:8000",
+)

@@ -8,6 +8,7 @@ import httpx
 from app.config import VK_ENABLED, VK_GROUPS, VK_POLL_INTERVAL, VK_TOKEN, FILES_DIR
 from app.database import save_file, save_message
 from app.notifier import send_media, send_text
+from app.specnomer.enricher import enrich_message
 
 logger = logging.getLogger(__name__)
 
@@ -94,19 +95,36 @@ class VKParser:
 
         return result
 
-    async def process_post(self, group_name: str, group_id: int, post: dict):
+    async def process_post(
+        self,
+        group_name: str,
+        group_id: int,
+        post: dict,
+    ):
         post_id = int(post["id"])
         text = post.get("text") or ""
 
         db_id = save_message(
-            "vk", group_id, group_name, post_id, text or None
+            "vk",
+            group_id,
+            group_name,
+            post_id,
+            text or None,
         )
+
         if db_id is None:
             return
 
-        media = await self.download_photos(post, group_id, post_id)
+        media = await self.download_photos(
+            post,
+            group_id,
+            post_id,
+        )
 
-        for order, (path, file_type) in enumerate(media, start=1):
+        for order, (path, file_type) in enumerate(
+            media,
+            start=1,
+        ):
             save_file(
                 db_id,
                 path.replace("/app", ""),
@@ -114,14 +132,48 @@ class VKParser:
                 order,
             )
 
-        source = f"https://vk.ru/{group_name}?w=wall-{abs(group_id)}_{post_id}"
+        # ---------------------------------------------------------
+        # Specnomer
+        # ---------------------------------------------------------
+
+        footer = await enrich_message(text)
+
+        # ---------------------------------------------------------
+        # Ссылка на конкретный пост VK
+        # ---------------------------------------------------------
+
+        source = (
+            f"https://vk.ru/{group_name}"
+            f"?w=wall-{abs(group_id)}_{post_id}"
+        )
+
+        # ---------------------------------------------------------
+        # Отправка
+        # ---------------------------------------------------------
+
         if media:
-            await send_media(source, text, media)
+
+            await send_media(
+                source,
+                text,
+                media,
+                footer=footer,
+            )
+
         else:
-            await send_text(source, text)
 
-        logger.info("VK post processed: %s/%s", group_name, post_id)
+            await send_text(
+                source,
+                text,
+                footer=footer,
+            )
 
+        logger.info(
+            "VK post processed: %s/%s",
+            group_name,
+            post_id,
+        )
+        
     async def poll_group(self, group_name: str, group_id: int):
         posts = await self.latest_posts(group_id)
         if not posts:

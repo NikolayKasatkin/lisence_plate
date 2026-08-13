@@ -45,13 +45,20 @@ def convert_telegram_links(text: str) -> str:
     return text
 
 
-def build_text(source: str, text: str) -> str:
+def build_text(
+    source: str,
+    text: str,
+    footer: str | None = None,
+) -> str:
     """
     Формирует текст сообщения.
 
     source может быть:
         https://vk.ru/gosauto
         https://t.me/autonomeraa777
+
+    footer используется для дополнительной информации,
+    например результата поиска номера на Specnomer.
     """
 
     source = html.escape(source, quote=True)
@@ -59,19 +66,44 @@ def build_text(source: str, text: str) -> str:
     text = convert_telegram_links(text or "")
 
     if text:
-        return f"📢 Источник: <a href=\"{source}\">{source}</a>\n\n{text}"
+        result = (
+            f'📢 Источник: '
+            f'<a href="{source}">{source}</a>\n\n'
+            f"{text}"
+        )
+    else:
+        result = (
+            f'📢 Источник: '
+            f'<a href="{source}">{source}</a>'
+        )
 
-    return f"📢 Источник: <a href=\"{source}\">{source}</a>"
+    if footer:
+        result += (
+            "\n\n"
+            "━━━━━━━━━━━━━━\n"
+            f"{convert_telegram_links(footer)}"
+        )
+
+    return result
 
 
-async def send_text(source: str, text: str):
+async def send_text(
+    source: str,
+    text: str,
+    footer: str | None = None,
+):
     """
     Отправка обычного сообщения в Telegram.
     """
 
-    body = build_text(source, text)
+    body = build_text(
+        source,
+        text,
+        footer,
+    )
 
     async with httpx.AsyncClient(timeout=120) as client:
+
         response = await client.post(
             f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
             data={
@@ -85,7 +117,12 @@ async def send_text(source: str, text: str):
         response.raise_for_status()
 
 
-async def send_media(source: str, text: str, media):
+async def send_media(
+    source: str,
+    text: str,
+    media,
+    footer: str | None = None,
+):
     """
     Отправка фотографий/медиа.
 
@@ -96,9 +133,21 @@ async def send_media(source: str, text: str, media):
         ]
 
     Для нескольких фотографий используется sendMediaGroup.
+
+    footer:
+        Дополнительный текст внизу сообщения.
+        Например:
+
+        Номер: А777АА777
+        Цена: 220 000 ₽
+        Источник: specnomer.org
     """
 
-    body = build_text(source, text)
+    body = build_text(
+        source,
+        text,
+        footer,
+    )
 
     photos = [
         path
@@ -140,7 +189,7 @@ async def send_media(source: str, text: str, media):
                     },
                 )
 
-                response.raise_for_status()
+            response.raise_for_status()
 
         # ---------------------------------------------------------
         # Несколько фотографий
@@ -241,4 +290,4 @@ async def send_media(source: str, text: str, media):
                     },
                 )
 
-                response.raise_for_status()
+            response.raise_for_status()

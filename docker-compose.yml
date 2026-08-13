@@ -1,54 +1,113 @@
 services:
+
   postgres:
     image: postgres:16-alpine
     container_name: telegram_parser_postgres
+
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
     ports:
       - "5432:5432"
+
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./init.sql:/docker-entrypoint-initdb.d/001-init.sql:ro
+      - ./database/init:/docker-entrypoint-initdb.d
+
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"
+        ]
       interval: 5s
       timeout: 5s
       retries: 10
+
     restart: unless-stopped
 
-  parser:
+
+  specnomer:
     build: .
-    container_name: telegram_parser
+
+    container_name: specnomer
+
+    command:
+      uvicorn app.specnomer.api:app
+      --host 0.0.0.0
+      --port 8000
+
+    ports:
+      - "8000:8000"
+
     env_file:
       - .env
+
     depends_on:
       postgres:
         condition: service_healthy
+
+    restart: unless-stopped
+
+
+  parser:
+    build: .
+
+    container_name: telegram_parser
+
+    env_file:
+      - .env
+
+    environment:
+      SPECNOMER_API_URL: http://specnomer:8000
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      specnomer:
+        condition: service_started
+
     ports:
-      - "8000:8000"
+      - "8001:8001"
+
     volumes:
       - ./storage/files:/app/storage/files
       - ./session:/app/session
+
     restart: unless-stopped
+
 
   backup:
     image: postgres:16-alpine
+
     container_name: telegram_parser_backup
+
     environment:
       PGPASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_HOST: postgres
+
     depends_on:
       postgres:
         condition: service_healthy
+
     volumes:
       - ./backups:/backups
       - ./backup.sh:/backup/backup.sh:ro
-    command: ["/bin/sh", "-c", "chmod +x /backup/backup.sh && /backup/backup.sh"]
+
+    command:
+      [
+        "/bin/sh",
+        "-c",
+        "chmod +x /backup/backup.sh && /backup/backup.sh"
+      ]
+
     restart: unless-stopped
+
 
 volumes:
   postgres_data:

@@ -9,6 +9,7 @@ from telethon import TelegramClient, events
 from app.config import API_HASH, API_ID, ALBUM_WAIT_SECONDS, CHANNELS, FILES_DIR
 from app.database import save_file, save_message
 from app.notifier import send_media, send_text
+from app.specnomer.enricher import enrich_message
 
 logger = logging.getLogger(__name__)
 
@@ -129,3 +130,42 @@ async def start_telegram():
     logger.info("Telegram connected as %s", me.username or me.first_name)
     logger.info("Monitoring Telegram channels: %s", CHANNELS)
     await client.run_until_disconnected()
+
+async def send_notification(
+    source,
+    text,
+    media_count=0,
+):
+    """
+    Отправляет сообщение в целевой Telegram-канал
+    и добавляет результат проверки номера через Specnomer.
+    """
+
+    footer = await enrich_message(text)
+
+    if text:
+        body = (
+            f"📢 Источник: {source}\n\n"
+            f"{text}"
+        )
+    elif media_count:
+        body = (
+            f"📢 Источник: {source}\n\n"
+            f"📎 Медиа: {media_count} файл(ов)"
+        )
+    else:
+        body = (
+            f"📢 Источник: {source}\n\n"
+            f"Новое сообщение"
+        )
+
+    body += (
+        "\n\n"
+        "━━━━━━━━━━━━━━\n"
+        f"{footer}"
+    )
+
+    await bot.send_message(
+        chat_id=TARGET_CHAT_ID,
+        text=body,
+    )
