@@ -1,0 +1,126 @@
+import logging
+
+from fastapi import FastAPI, HTTPException
+
+from app.autonomera777.client import (
+    Autonomera777Client,
+)
+from app.autonomera777.parser import (
+    parse_response,
+)
+from app.autonomera777.repository import (
+    get_or_create_search,
+    init_db,
+    save_offers,
+)
+from app.autonomera777.schemas import (
+    Offer,
+    SearchRequest,
+    SearchResponse,
+)
+
+
+logging.basicConfig(
+    level=logging.INFO,
+)
+
+logger = logging.getLogger(
+    __name__
+)
+
+
+app = FastAPI(
+    title="Autonomera777 API",
+    version="1.0.0",
+)
+
+
+client = Autonomera777Client()
+
+
+@app.on_event("startup")
+def startup():
+
+    logger.info(
+        "Initializing Autonomera777 database..."
+    )
+
+    init_db()
+
+    logger.info(
+        "Autonomera777 database initialized"
+    )
+
+
+@app.get("/health")
+async def health():
+
+    return {
+        "status": "ok",
+        "service": "autonomera777",
+    }
+
+
+@app.post(
+    "/search",
+    response_model=SearchResponse,
+)
+async def search(
+    request: SearchRequest,
+):
+
+    number = (
+        request.number
+        .strip()
+        .upper()
+    )
+
+    try:
+
+        html = await client.search(
+            number
+        )
+
+        offers = parse_response(
+            html
+        )
+
+        search_id = get_or_create_search(
+            number
+        )
+
+        save_offers(
+            search_id,
+            offers,
+        )
+
+        result = [
+            Offer(**offer)
+            for offer in offers
+        ]
+
+        return SearchResponse(
+            number=number,
+            found=len(result) > 0,
+            offers=result,
+        )
+
+    except ValueError as exc:
+
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        )
+
+    except Exception as exc:
+
+        logger.exception(
+            "Autonomera777 search failed"
+        )
+
+        raise HTTPException(
+            status_code=502,
+            detail=(
+                "Autonomera777 request failed"
+            ),
+        ) from exc

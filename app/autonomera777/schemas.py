@@ -1,0 +1,23 @@
+from pydantic import BaseModel, Field
+
+
+class SearchRequest(BaseModel):
+    number: str = Field(
+        ...,
+        min_length=1,
+        max_length=30,
+    )
+
+
+class Offer(BaseModel):
+    number: str
+    price: int | None = None
+    date: str | None = None
+    seller: str | None = None
+    url: str
+
+
+class SearchResponse(BaseModel):
+    number: str
+    found: bool
+    offers: list[Offer]

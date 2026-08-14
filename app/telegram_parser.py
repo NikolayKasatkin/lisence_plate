@@ -6,10 +6,27 @@ import re
 
 from telethon import TelegramClient, events
 
-from app.config import API_HASH, API_ID, ALBUM_WAIT_SECONDS, CHANNELS, FILES_DIR
-from app.database import save_file, save_message
-from app.notifier import send_media, send_text
-from app.specnomer.enricher import enrich_message
+from app.config import (
+    API_HASH,
+    API_ID,
+    ALBUM_WAIT_SECONDS,
+    CHANNELS,
+    FILES_DIR,
+)
+
+from app.database import (
+    save_file,
+    save_message,
+)
+
+from app.notifier import (
+    send_media,
+    send_text,
+)
+
+from app.pricing.aggregator import (
+    enrich_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -38,74 +55,208 @@ def local_link(path):
 async def process_single_message(message, chat):
     channel_id = chat.id
     username = getattr(chat, "username", None)
-    source = f"@{username}" if username else getattr(chat, "title", str(channel_id))
+
+    source = (
+        f"@{username}"
+        if username
+        else getattr(chat, "title", str(channel_id))
+    )
 
     parent_id = save_message(
-        "telegram", channel_id, username, message.id, message.text or None
+        "telegram",
+        channel_id,
+        username,
+        message.id,
+        message.text or None,
     )
+
     if parent_id is None:
-        logger.info("Already processed: %s/%s", channel_id, message.id)
+        logger.info(
+            "Already processed: %s/%s",
+            channel_id,
+            message.id,
+        )
         return
 
     media_items = []
+
     if message.media:
-        directory = Path(FILES_DIR) / "telegram" / str(channel_id) / str(message.id)
-        directory.mkdir(parents=True, exist_ok=True)
-        path = await client.download_media(message, file=str(directory))
+        directory = (
+            Path(FILES_DIR)
+            / "telegram"
+            / str(channel_id)
+            / str(message.id)
+        )
+
+        directory.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
+
+        path = await client.download_media(
+            message,
+            file=str(directory),
+        )
+
         if path:
             kind = media_type(message)
             link = local_link(path)
-            save_file(parent_id, link, kind, 1)
-            media_items.append((path, kind))
+
+            save_file(
+                parent_id,
+                link,
+                kind,
+                1,
+            )
+
+            media_items.append(
+                (path, kind)
+            )
+
+    text = message.text or ""
+
+    # Проверка номера
+    text = await enrich_text(text)
 
     if media_items:
-        await send_media(source, message.text or "", media_items)
+        await send_media(
+            source=source,
+            text=text,
+            media=media_items,
+        )
     else:
-        await send_text(source, message.text or "")
+        await send_text(
+            source=source,
+            text=text,
+        )
 
 
 async def process_album(key):
     await asyncio.sleep(ALBUM_WAIT_SECONDS)
+
     messages = album_buffer.pop(key, [])
     album_tasks.pop(key, None)
+
     if not messages:
         return
 
-    unique = {m.id: m for m in messages}
-    messages = sorted(unique.values(), key=lambda m: m.id)
-    chat = await client.get_entity(key[0])
-    channel_id = chat.id
-    username = getattr(chat, "username", None)
-    source = f"@{username}" if username else getattr(chat, "title", str(channel_id))
+    unique = {
+        m.id: m
+        for m in messages
+    }
 
-    text_parts = [m.text.strip() for m in messages if m.text and m.text.strip()]
-    text = "\n\n".join(dict.fromkeys(text_parts)) or None
+    messages = sorted(
+        unique.values(),
+        key=lambda m: m.id,
+    )
+
+    chat = await client.get_entity(key[0])
+
+    channel_id = chat.id
+    username = getattr(
+        chat,
+        "username",
+        None,
+    )
+
+    source = (
+        f"@{username}"
+        if username
+        else getattr(
+            chat,
+            "title",
+            str(channel_id),
+        )
+    )
+
+    text_parts = [
+        m.text.strip()
+        for m in messages
+        if m.text and m.text.strip()
+    ]
+
+    text = (
+        "\n\n".join(
+            dict.fromkeys(text_parts)
+        )
+        or ""
+    )
+
     root = messages[0]
 
-    parent_id = save_message("telegram", channel_id, username, root.id, text)
+    parent_id = save_message(
+        "telegram",
+        channel_id,
+        username,
+        root.id,
+        text or None,
+    )
+
     if parent_id is None:
-        logger.info("Already processed album: %s/%s", channel_id, key[1])
+        logger.info(
+            "Already processed album: %s/%s",
+            channel_id,
+            key[1],
+        )
         return
 
-    directory = Path(FILES_DIR) / "telegram" / str(channel_id) / str(root.id)
-    directory.mkdir(parents=True, exist_ok=True)
+    directory = (
+        Path(FILES_DIR)
+        / "telegram"
+        / str(channel_id)
+        / str(root.id)
+    )
+
+    directory.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
     media_items = []
 
-    for order, message in enumerate(messages, start=1):
+    for order, message in enumerate(
+        messages,
+        start=1,
+    ):
         if not message.media:
             continue
-        path = await client.download_media(message, file=str(directory / str(order)))
+
+        path = await client.download_media(
+            message,
+            file=str(directory / str(order)),
+        )
+
         if not path:
             continue
+
         kind = media_type(message)
         link = local_link(path)
-        save_file(parent_id, link, kind, order)
-        media_items.append((path, kind))
+
+        save_file(
+            parent_id,
+            link,
+            kind,
+            order,
+        )
+
+        media_items.append(
+            (path, kind)
+        )
+
+    # Проверяем номер
+    text = await enrich_text(text)
 
     if media_items:
-        await send_media(source, text or "", media_items)
+        await send_media(
+            source=source,
+            text=text,
+            media=media_items,
+        )
     else:
-        await send_text(source, text or "")
+        await send_text(
+            source=source,
+            text=text,
+        )
 
 
 @client.on(events.NewMessage(chats=CHANNELS))
@@ -131,41 +282,3 @@ async def start_telegram():
     logger.info("Monitoring Telegram channels: %s", CHANNELS)
     await client.run_until_disconnected()
 
-async def send_notification(
-    source,
-    text,
-    media_count=0,
-):
-    """
-    Отправляет сообщение в целевой Telegram-канал
-    и добавляет результат проверки номера через Specnomer.
-    """
-
-    footer = await enrich_message(text)
-
-    if text:
-        body = (
-            f"📢 Источник: {source}\n\n"
-            f"{text}"
-        )
-    elif media_count:
-        body = (
-            f"📢 Источник: {source}\n\n"
-            f"📎 Медиа: {media_count} файл(ов)"
-        )
-    else:
-        body = (
-            f"📢 Источник: {source}\n\n"
-            f"Новое сообщение"
-        )
-
-    body += (
-        "\n\n"
-        "━━━━━━━━━━━━━━\n"
-        f"{footer}"
-    )
-
-    await bot.send_message(
-        chat_id=TARGET_CHAT_ID,
-        text=body,
-    )

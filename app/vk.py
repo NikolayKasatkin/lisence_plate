@@ -9,6 +9,7 @@ from app.config import VK_ENABLED, VK_GROUPS, VK_POLL_INTERVAL, VK_TOKEN, FILES_
 from app.database import save_file, save_message
 from app.notifier import send_media, send_text
 from app.specnomer.enricher import enrich_message
+from app.pricing.aggregator import enrich_text
 
 logger = logging.getLogger(__name__)
 
@@ -151,21 +152,20 @@ class VKParser:
         # Отправка
         # ---------------------------------------------------------
 
-        if media:
+        text = await enrich_text(text)
 
+        source = f"VK: @{group_name}"
+
+        if media:
             await send_media(
                 source,
                 text,
                 media,
-                footer=footer,
             )
-
         else:
-
             await send_text(
                 source,
                 text,
-                footer=footer,
             )
 
         logger.info(

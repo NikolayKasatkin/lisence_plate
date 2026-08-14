@@ -52,6 +52,19 @@ services:
 
     restart: unless-stopped
 
+  autonomera777:
+    build: .
+    container_name: autonomera777
+    command: uvicorn app.autonomera777.api:app --host 0.0.0.0 --port 8002
+    ports:
+      - "8002:8002"
+    env_file:
+      - .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
 
   parser:
     build: .
@@ -68,6 +81,8 @@ services:
       postgres:
         condition: service_healthy
       specnomer:
+        condition: service_started
+      autonomera777:
         condition: service_started
 
     ports:
