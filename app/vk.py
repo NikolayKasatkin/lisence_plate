@@ -154,7 +154,7 @@ class VKParser:
 
         text = await enrich_text(text)
 
-        source = f"VK: @{group_name}"
+        # source = f"VK: @{group_name}"
 
         if media:
             await send_media(
