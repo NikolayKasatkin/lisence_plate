@@ -11,6 +11,8 @@ from app.notifier import send_media, send_text
 from app.specnomer.enricher import enrich_message
 from app.pricing.aggregator import enrich_text
 
+from app.plate_ai.service import enrich_text_with_ai
+
 logger = logging.getLogger(__name__)
 
 API_URL = "https://api.vk.com/method"
@@ -152,7 +154,10 @@ class VKParser:
         # Отправка
         # ---------------------------------------------------------
 
-        text = await enrich_text(text)
+        text = await enrich_text_with_ai(
+            text,
+            media,
+        )
 
         # source = f"VK: @{group_name}"
 

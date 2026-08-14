@@ -1,0 +1,175 @@
+import json
+import re
+
+
+RUSSIAN_LETTERS = "АВЕКМНОРСТУХ"
+
+LATIN_TO_RUSSIAN = {
+    "A": "А",
+    "B": "В",
+    "E": "Е",
+    "K": "К",
+    "M": "М",
+    "H": "Н",
+    "O": "О",
+    "P": "Р",
+    "C": "С",
+    "T": "Т",
+    "Y": "У",
+    "X": "Х",
+}
+
+
+def normalize_number(number):
+    if not number:
+        return None
+
+    number = str(number).upper().strip()
+
+    number = "".join(
+        LATIN_TO_RUSSIAN.get(char, char)
+        for char in number
+    )
+
+    number = re.sub(
+        r"[^А-Я0-9]",
+        "",
+        number,
+    )
+
+    pattern = (
+        rf"^[{RUSSIAN_LETTERS}]"
+        rf"\d{{3}}"
+        rf"[{RUSSIAN_LETTERS}]{{2}}"
+        rf"\d{{2,3}}$"
+    )
+
+    if not re.fullmatch(pattern, number):
+        return None
+
+    return number
+
+
+def extract_json(text):
+    if not text:
+        return {}
+
+    text = text.strip()
+
+    text = re.sub(
+        r"^```json\s*",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    )
+
+    text = re.sub(
+        r"\s*```$",
+        "",
+        text,
+    )
+
+    try:
+        return json.loads(text)
+
+    except json.JSONDecodeError:
+        pass
+
+    match = re.search(
+        r"\{.*\}",
+        text,
+        flags=re.DOTALL,
+    )
+
+    if not match:
+        return {}
+
+    try:
+        return json.loads(
+            match.group(0)
+        )
+    except json.JSONDecodeError:
+        return {}
+
+
+def normalize_price(price):
+    if price is None:
+        return None
+
+    try:
+        if isinstance(price, str):
+            price = (
+                price
+                .replace(" ", "")
+                .replace("\u00a0", "")
+                .replace(",", ".")
+            )
+
+        return int(float(price))
+
+    except (ValueError, TypeError):
+        return None
+
+
+def parse_llm_response(text):
+    data = extract_json(text)
+
+    raw_numbers = data.get("numbers")
+
+    if not isinstance(raw_numbers, list):
+        raw_numbers = []
+
+    numbers = []
+
+    seen = set()
+
+    for item in raw_numbers:
+
+        if not isinstance(item, dict):
+            continue
+
+        number = (
+            item.get("number")
+            or item.get("номер")
+        )
+
+        number = normalize_number(number)
+
+        if not number:
+            continue
+
+        # Не допускаем дубли
+        if number in seen:
+            continue
+
+        seen.add(number)
+
+        price = (
+            item.get("price")
+            if "price" in item
+            else item.get("цена")
+        )
+
+        currency = (
+            item.get("currency")
+            if "currency" in item
+            else item.get("валюта")
+        )
+
+        price = normalize_price(price)
+
+        numbers.append(
+            {
+                "number": number,
+                "price": price,
+                "currency": currency or (
+                    "RUB"
+                    if price is not None
+                    else None
+                ),
+            }
+        )
+
+    return {
+        "numbers": numbers
+    }

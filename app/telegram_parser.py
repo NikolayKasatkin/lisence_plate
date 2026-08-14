@@ -24,9 +24,7 @@ from app.notifier import (
     send_text,
 )
 
-from app.pricing.aggregator import (
-    enrich_text,
-)
+from app.plate_ai.service import enrich_text_with_ai
 
 logger = logging.getLogger(__name__)
 
@@ -115,8 +113,10 @@ async def process_single_message(message, chat):
 
     text = message.text or ""
 
-    # Проверка номера
-    text = await enrich_text(text)
+    text = await enrich_text_with_ai(
+        text,
+        media_items,
+    )
 
     if media_items:
         await send_media(
@@ -244,7 +244,10 @@ async def process_album(key):
         )
 
     # Проверяем номер
-    text = await enrich_text(text)
+    text = await enrich_text_with_ai(
+        text,
+        media_items,
+    )
 
     if media_items:
         await send_media(

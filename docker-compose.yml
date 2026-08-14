@@ -94,6 +94,16 @@ services:
 
     restart: unless-stopped
 
+  plate-ai:
+    build: .
+    container_name: plate-ai
+    command: uvicorn app.plate_ai.api:app --host 0.0.0.0 --port 8003
+    env_file:
+      - .env
+    ports:
+      - "8003:8003"
+    restart: unless-stopped
+
 
   backup:
     image: postgres:16-alpine
