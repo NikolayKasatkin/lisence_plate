@@ -1,4 +1,6 @@
 import base64
+import json
+import logging
 import mimetypes
 import os
 from pathlib import Path
@@ -7,6 +9,8 @@ import httpx
 
 from app.plate_ai.parser import parse_llm_response
 
+
+logger = logging.getLogger(__name__)
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 
@@ -21,52 +25,44 @@ OPENROUTER_MODEL = os.getenv(
 PROMPT = """
 Проанализируй ВСЁ изображение.
 
-Твоя задача — найти КАЖДЫЙ российский автомобильный
-государственный номер, который виден на изображении.
+Найди КАЖДЫЙ российский автомобильный государственный номер,
+который виден на изображении.
 
-Может быть:
-- один автомобиль;
-- несколько автомобилей;
-- несколько номеров;
-- номера на автомобилях на заднем плане.
+Может быть несколько автомобилей и несколько номеров.
 
-Нужно вернуть ВСЕ найденные номера.
-
-Российский госномер имеет формат:
+Форматы:
 
 А000АА00
-или
 А000АА000
 
-Допустимые буквы российского госномера:
+Допустимые буквы:
 
 А, В, Е, К, М, Н, О, Р, С, Т, У, Х.
 
-Для КАЖДОГО найденного номера также попробуй определить
-цену автомобиля, если цена явно указана на изображении.
+Для каждого найденного номера попробуй определить цену автомобиля,
+если цена явно указана на изображении.
 
 Игнорируй:
 - пробег;
 - год выпуска;
 - VIN;
 - телефоны;
-- артикулы;
 - номера объявлений;
 - номера домов;
-- другие цифры, которые не являются госномерами.
+- другие цифры.
 
 ОЧЕНЬ ВАЖНО:
 
-1. Не останавливайся после первого найденного номера.
-2. Просмотри всё изображение целиком.
-3. Верни ВСЕ номера, которые можешь уверенно распознать.
+1. Просмотри всё изображение.
+2. Не останавливайся после первого номера.
+3. Верни ВСЕ уверенно распознанные номера.
 4. Не придумывай номера.
-5. Один номер должен встречаться в результате только один раз.
-6. Если цена автомобиля не найдена — price = null.
+5. Один номер только один раз.
+6. Если цена неизвестна — price = null.
 
 Верни ТОЛЬКО JSON.
 
-Формат ответа:
+Формат:
 
 {
   "numbers": [
@@ -83,7 +79,7 @@ PROMPT = """
   ]
 }
 
-Если ни одного номера не найдено:
+Если номеров нет:
 
 {
   "numbers": []
@@ -94,12 +90,22 @@ PROMPT = """
 def image_to_data_url(file_path: str) -> str:
     path = Path(file_path)
 
+    if not path.exists():
+        raise FileNotFoundError(
+            f"Image file not found: {file_path}"
+        )
+
     mime_type, _ = mimetypes.guess_type(path.name)
 
     if not mime_type:
         mime_type = "image/jpeg"
 
     image_bytes = path.read_bytes()
+
+    if not image_bytes:
+        raise RuntimeError(
+            f"Image file is empty: {file_path}"
+        )
 
     encoded = base64.b64encode(
         image_bytes
@@ -109,10 +115,16 @@ def image_to_data_url(file_path: str) -> str:
 
 
 async def recognize_image(file_path: str) -> dict:
+
     if not OPENROUTER_API_KEY:
         raise RuntimeError(
             "OPENROUTER_API_KEY is not configured"
         )
+
+    logger.info(
+        "Starting plate recognition: %s",
+        file_path,
+    )
 
     image_data_url = image_to_data_url(
         file_path
@@ -151,35 +163,124 @@ async def recognize_image(file_path: str) -> dict:
         "Content-Type": "application/json",
     }
 
-    async with httpx.AsyncClient(
-        timeout=120
-    ) as client:
+    try:
 
-        response = await client.post(
-            OPENROUTER_URL,
-            headers=headers,
-            json=payload,
+        async with httpx.AsyncClient(
+            timeout=180
+        ) as client:
+
+            response = await client.post(
+                OPENROUTER_URL,
+                headers=headers,
+                json=payload,
+            )
+
+        logger.info(
+            "OpenRouter response status: %s",
+            response.status_code,
         )
 
-        response.raise_for_status()
+        # Очень важно:
+        # выводим тело ошибки OpenRouter
+        # вместо безликого 500.
+        if response.status_code >= 400:
+
+            logger.error(
+                "OpenRouter error %s: %s",
+                response.status_code,
+                response.text[:5000],
+            )
+
+            response.raise_for_status()
 
         result = response.json()
 
-    choices = result.get("choices", [])
-
-    if not choices:
-        raise RuntimeError(
-            f"OpenRouter returned no choices: {result}"
+    except httpx.HTTPStatusError:
+        logger.exception(
+            "OpenRouter HTTP error"
         )
+        raise
 
-    message = choices[0].get("message", {})
+    except httpx.RequestError:
+        logger.exception(
+            "OpenRouter network error"
+        )
+        raise
 
-    content = message.get("content", "")
+    except Exception:
+        logger.exception(
+            "OpenRouter request failed"
+        )
+        raise
 
-    parsed = parse_llm_response(
-        content
+    choices = result.get(
+        "choices",
+        []
     )
 
+    if not choices:
+
+        logger.error(
+            "OpenRouter returned no choices: %s",
+            json.dumps(
+                result,
+                ensure_ascii=False,
+            )[:5000],
+        )
+
+        raise RuntimeError(
+            "OpenRouter returned no choices"
+        )
+
+    message = choices[0].get(
+        "message",
+        {}
+    )
+
+    content = message.get(
+        "content",
+        ""
+    )
+
+    if not content:
+
+        logger.error(
+            "OpenRouter returned empty content: %s",
+            json.dumps(
+                result,
+                ensure_ascii=False,
+            )[:5000],
+        )
+
+        raise RuntimeError(
+            "OpenRouter returned empty content"
+        )
+
+    logger.info(
+        "OpenRouter raw response: %s",
+        content,
+    )
+
+    try:
+
+        parsed = parse_llm_response(
+            content
+        )
+
+    except Exception:
+
+        logger.exception(
+            "Failed to parse LLM response: %s",
+            content,
+        )
+
+        raise
+
     parsed["raw_response"] = content
+
+    logger.info(
+        "Plate recognition result: %s",
+        parsed,
+    )
 
     return parsed

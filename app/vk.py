@@ -90,25 +90,103 @@ class VKParser:
         best = max(sizes, key=lambda s: (s.get("width", 0), s.get("height", 0)))
         return best.get("url")
 
-    async def download_photos(self, post: dict, group_id: int, post_id: int):
-        directory = Path(FILES_DIR) / "vk" / str(group_id) / str(post_id)
-        directory.mkdir(parents=True, exist_ok=True)
+    async def download_photos(
+        self,
+        post: dict,
+        group_id: int,
+        post_id: int,
+    ):
+        directory = (
+            Path(FILES_DIR)
+            / "vk"
+            / str(group_id)
+            / str(post_id)
+        )
+
+        directory.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
+
         result = []
 
         order = 0
+
         for attachment in post.get("attachments", []):
+
             url = self.best_photo_url(attachment)
+
             if not url:
                 continue
 
             order += 1
-            suffix = Path(urlparse(url).path).suffix or ".jpg"
-            path = directory / f"{order}{suffix}"
 
-            response = await self.client.get(url)
-            response.raise_for_status()
-            path.write_bytes(response.content)
-            result.append((str(path), "photo"))
+            try:
+                suffix = (
+                    Path(
+                        urlparse(url).path
+                    ).suffix
+                    or ".jpg"
+                )
+
+                path = (
+                    directory
+                    / f"{order}{suffix}"
+                )
+
+                response = await self.client.get(
+                    url,
+                    follow_redirects=True,
+                )
+
+                if response.status_code != 200:
+                    logger.warning(
+                        "VK photo download failed: "
+                        "%s, status=%s, post=%s/%s",
+                        url,
+                        response.status_code,
+                        group_id,
+                        post_id,
+                    )
+                    continue
+
+                if not response.content:
+                    logger.warning(
+                        "VK photo is empty: %s",
+                        url,
+                    )
+                    continue
+
+                path.write_bytes(
+                    response.content
+                )
+
+                result.append(
+                    (
+                        str(path),
+                        "photo",
+                    )
+                )
+
+                logger.info(
+                    "VK photo downloaded: %s",
+                    path,
+                )
+
+            except Exception:
+                logger.exception(
+                    "Failed to download VK photo: "
+                    "post=%s/%s url=%s",
+                    group_id,
+                    post_id,
+                    url,
+                )
+
+                # ВАЖНО:
+                # ошибка одной фотографии
+                # не останавливает обработку
+                # остальных фотографий.
+                continue
 
         return result
 
@@ -132,11 +210,20 @@ class VKParser:
         if db_id is None:
             return
 
-        media = await self.download_photos(
-            post,
-            group_id,
-            post_id,
-        )
+        try:
+            media = await self.download_photos(
+                post,
+                group_id,
+                post_id,
+            )
+        except Exception:
+            logger.exception(
+                "VK media processing failed: %s/%s",
+                group_id,
+                post_id,
+            )
+
+            media = []
 
         for order, (path, file_type) in enumerate(
             media,
