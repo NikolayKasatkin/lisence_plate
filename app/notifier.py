@@ -1,5 +1,6 @@
 import html
 import json
+import re
 from pathlib import Path
 
 import httpx
@@ -9,15 +10,16 @@ from app.config import BOT_TOKEN, TARGET_CHAT_ID
 
 def convert_telegram_links(text: str) -> str:
     """
-    Преобразует Telegram-ссылки вида:
+    Преобразует Telegram Markdown-ссылки:
 
-        [Имя](tg://user?id=123456)
+        [Николай](tg://user?id=1367380885)
 
     в HTML:
 
-        <a href="tg://user?id=123456">Имя</a>
+        <a href="tg://user?id=1367380885">Николай</a>
 
-    Также сохраняет обычные http/https ссылки.
+    Также превращает обычные http/https ссылки
+    в кликабельные HTML-ссылки.
     """
 
     if not text:
@@ -26,17 +28,21 @@ def convert_telegram_links(text: str) -> str:
     # Сначала экранируем HTML.
     text = html.escape(text, quote=False)
 
-    # Telegram user links:
-    # [Николай](tg://user?id=1367380885)
-    text = __import__("re").sub(
+    # ---------------------------------------------------------
+    # Telegram user links
+    # ---------------------------------------------------------
+
+    text = re.sub(
         r"\[([^\]]+)\]\((tg://user\?id=\d+)\)",
         r'<a href="\2">\1</a>',
         text,
     )
 
-    # Обычные URL:
-    # https://example.com
-    text = __import__("re").sub(
+    # ---------------------------------------------------------
+    # Обычные URL
+    # ---------------------------------------------------------
+
+    text = re.sub(
         r'(?<!["=])(https?://[^\s<]+)',
         r'<a href="\1">\1</a>',
         text,
@@ -45,43 +51,106 @@ def convert_telegram_links(text: str) -> str:
     return text
 
 
+def normalize_footer(
+    footer: str | list[str] | None,
+) -> str:
+    """
+    Приводит footer к одной строке.
+
+    Поддерживает:
+
+        footer="Номер: А777АА777"
+
+    и:
+
+        footer=[
+            "Номер: А777АА777\nЦена: 400 000 ₽",
+            "Номер: В123ВС77\nЦена: 1 500 000 ₽",
+        ]
+    """
+
+    if not footer:
+        return ""
+
+    # Один footer
+    if isinstance(footer, str):
+        return footer.strip()
+
+    # Несколько footer
+    if isinstance(footer, (list, tuple)):
+
+        parts = []
+
+        for item in footer:
+
+            if not item:
+                continue
+
+            item = str(item).strip()
+
+            if item:
+                parts.append(item)
+
+        return "\n\n".join(parts)
+
+    return str(footer).strip()
+
+
 def build_text(
     source: str,
     text: str,
-    footer: str | None = None,
+    footer: str | list[str] | None = None,
 ) -> str:
     """
-    Формирует текст сообщения.
+    Формирует итоговый текст сообщения.
 
-    source может быть:
-        https://vk.ru/gosauto
-        https://t.me/autonomeraa777
+    footer может быть:
+        str
+    или
+        list[str]
 
-    footer используется для дополнительной информации,
-    например результата поиска номера на Specnomer.
+    Это позволяет отправлять информацию
+    сразу по нескольким номерам.
     """
 
-    source = html.escape(source, quote=True)
+    source = html.escape(
+        source,
+        quote=True,
+    )
 
-    text = convert_telegram_links(text or "")
+    text = convert_telegram_links(
+        text or ""
+    )
 
     if text:
+
         result = (
             f'📢 Источник: '
             f'<a href="{source}">{source}</a>\n\n'
             f"{text}"
         )
+
     else:
+
         result = (
             f'📢 Источник: '
             f'<a href="{source}">{source}</a>'
         )
 
-    if footer:
+    # ---------------------------------------------------------
+    # Footer
+    # ---------------------------------------------------------
+
+    footer_text = normalize_footer(
+        footer
+    )
+
+    if footer_text:
+
         result += (
             "\n\n"
             "━━━━━━━━━━━━━━\n"
-            f"{convert_telegram_links(footer)}"
+            f"{convert_telegram_links(footer_text)}"
         )
 
     return result
@@ -90,7 +159,7 @@ def build_text(
 async def send_text(
     source: str,
     text: str,
-    footer: str | None = None,
+    footer: str | list[str] | None = None,
 ):
     """
     Отправка обычного сообщения в Telegram.
@@ -102,7 +171,9 @@ async def send_text(
         footer,
     )
 
-    async with httpx.AsyncClient(timeout=120) as client:
+    async with httpx.AsyncClient(
+        timeout=120
+    ) as client:
 
         response = await client.post(
             f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
@@ -121,26 +192,20 @@ async def send_media(
     source: str,
     text: str,
     media,
-    footer: str | None = None,
+    footer: str | list[str] | None = None,
 ):
     """
     Отправка фотографий/медиа.
 
     media:
+
         [
-            ("/app/storage/files/...", "photo"),
-            ("/app/storage/files/...", "photo"),
+            ("/app/storage/files/1.jpg", "photo"),
+            ("/app/storage/files/2.jpg", "photo"),
         ]
 
-    Для нескольких фотографий используется sendMediaGroup.
-
-    footer:
-        Дополнительный текст внизу сообщения.
-        Например:
-
-        Номер: А777АА777
-        Цена: 220 000 ₽
-        Источник: specnomer.org
+    footer может содержать результаты
+    по нескольким номерам.
     """
 
     body = build_text(
@@ -161,11 +226,13 @@ async def send_media(
         if file_type != "photo"
     ]
 
-    async with httpx.AsyncClient(timeout=120) as client:
+    async with httpx.AsyncClient(
+        timeout=120
+    ) as client:
 
-        # ---------------------------------------------------------
-        # Одна фотография
-        # ---------------------------------------------------------
+        # =====================================================
+        # ОДНА ФОТОГРАФИЯ
+        # =====================================================
 
         if len(photos) == 1:
 
@@ -191,17 +258,23 @@ async def send_media(
 
             response.raise_for_status()
 
-        # ---------------------------------------------------------
-        # Несколько фотографий
-        # ---------------------------------------------------------
+        # =====================================================
+        # НЕСКОЛЬКО ФОТОГРАФИЙ
+        # =====================================================
 
         elif len(photos) > 1:
 
-            # Telegram разрешает максимум 10 элементов
-            # в одном media group.
-            for start in range(0, len(photos), 10):
+            # Telegram разрешает максимум 10
+            # фотографий в одном media group.
+            for start in range(
+                0,
+                len(photos),
+                10,
+            ):
 
-                chunk = photos[start:start + 10]
+                chunk = photos[
+                    start:start + 10
+                ]
 
                 media_group = []
                 files = {}
@@ -209,25 +282,48 @@ async def send_media(
 
                 try:
 
-                    for index, path in enumerate(chunk):
+                    for index, path in enumerate(
+                        chunk
+                    ):
 
-                        field_name = f"photo{index}"
+                        field_name = (
+                            f"photo{index}"
+                        )
 
-                        file = open(path, "rb")
-                        opened_files.append(file)
+                        file = open(
+                            path,
+                            "rb",
+                        )
+
+                        opened_files.append(
+                            file
+                        )
 
                         item = {
                             "type": "photo",
-                            "media": f"attach://{field_name}",
+                            "media": (
+                                f"attach://{field_name}"
+                            ),
                         }
 
-                        # Текст только у первой фотографии
-                        # первой группы.
-                        if start == 0 and index == 0:
-                            item["caption"] = body[:1024]
-                            item["parse_mode"] = "HTML"
+                        # Текст только у первой
+                        # фотографии первой группы.
+                        if (
+                            start == 0
+                            and index == 0
+                        ):
 
-                        media_group.append(item)
+                            item["caption"] = (
+                                body[:1024]
+                            )
+
+                            item["parse_mode"] = (
+                                "HTML"
+                            )
+
+                        media_group.append(
+                            item
+                        )
 
                         files[field_name] = (
                             Path(path).name,
@@ -238,7 +334,9 @@ async def send_media(
                     response = await client.post(
                         f"https://api.telegram.org/bot{BOT_TOKEN}/sendMediaGroup",
                         data={
-                            "chat_id": str(TARGET_CHAT_ID),
+                            "chat_id": str(
+                                TARGET_CHAT_ID
+                            ),
                             "media": json.dumps(
                                 media_group,
                                 ensure_ascii=False,
@@ -254,30 +352,38 @@ async def send_media(
                     for file in opened_files:
                         file.close()
 
-        # ---------------------------------------------------------
-        # Остальные типы файлов
-        # ---------------------------------------------------------
+        # =====================================================
+        # ОСТАЛЬНЫЕ ТИПЫ ФАЙЛОВ
+        # =====================================================
 
         for path, file_type in other_media:
 
             if file_type == "video":
+
                 endpoint = "sendVideo"
                 field_name = "video"
 
             elif file_type == "audio":
+
                 endpoint = "sendAudio"
                 field_name = "audio"
 
             else:
+
                 endpoint = "sendDocument"
                 field_name = "document"
 
-            with open(path, "rb") as file:
+            with open(
+                path,
+                "rb",
+            ) as file:
 
                 response = await client.post(
                     f"https://api.telegram.org/bot{BOT_TOKEN}/{endpoint}",
                     data={
-                        "chat_id": str(TARGET_CHAT_ID),
+                        "chat_id": str(
+                            TARGET_CHAT_ID
+                        ),
                         "caption": body[:1024],
                         "parse_mode": "HTML",
                     },

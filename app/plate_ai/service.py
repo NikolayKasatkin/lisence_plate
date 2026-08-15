@@ -1,7 +1,10 @@
+import logging
 import re
 
 from app.plate_ai.client import recognize_photos
-from app.pricing.aggregator import enrich_text
+from app.pricing.aggregator import aggregator
+
+logger = logging.getLogger(__name__)
 
 
 PLATE_PATTERN = re.compile(
@@ -13,77 +16,337 @@ PLATE_PATTERN = re.compile(
 )
 
 
-async def enrich_text_with_ai(
-    text: str,
-    media=None,
-) -> str:
+def normalize_number(number: str) -> str:
     """
-    1. Если номер есть в тексте —
-       используем существующий aggregator.
-
-    2. Если номера в тексте нет и есть фото —
-       используем plate-ai.
-
-    3. Для каждого найденного AI номера
-       запускаем существующий aggregator.
+    Приводит номер к русским буквам.
     """
 
-    text = text or ""
+    if not number:
+        return ""
 
-    # --------------------------------------------------
-    # 1. Номер уже есть в тексте
-    # --------------------------------------------------
+    number = number.upper().strip()
 
-    if PLATE_PATTERN.search(text):
-        return await enrich_text(text)
+    replacements = {
+        "A": "А",
+        "B": "В",
+        "E": "Е",
+        "K": "К",
+        "M": "М",
+        "H": "Н",
+        "O": "О",
+        "P": "Р",
+        "C": "С",
+        "T": "Т",
+        "Y": "У",
+        "X": "Х",
+    }
 
-    # --------------------------------------------------
-    # 2. Номера в тексте нет
-    # --------------------------------------------------
-
-    if not media:
-        return await enrich_text(text)
-
-    ai_numbers = await recognize_photos(
-        media
+    return "".join(
+        replacements.get(
+            char,
+            char,
+        )
+        for char in number
     )
 
-    if not ai_numbers:
-        return await enrich_text(text)
 
-    # --------------------------------------------------
-    # 3. Проверяем каждый номер через агрегатор
-    # --------------------------------------------------
+def extract_numbers_from_text(text: str) -> list[str]:
+    """
+    Извлекает ВСЕ российские госномера из текста.
 
-    result_text = text
+    Поддерживает:
+        А111АА111
+        А111АА11
 
-    footers = []
+    Также допускает:
+        А 111 АА 111
+        А111 АА111
+        а111аа111
+    """
 
-    for item in ai_numbers:
+    if not text:
+        return []
 
-        number = item.get("number")
+    # Убираем HTML, если он уже появился в тексте
+    clean_text = re.sub(
+        r"<[^>]+>",
+        " ",
+        text,
+    )
 
-        if not number:
-            continue
+    # Убираем markdown/лишние символы,
+    # но сохраняем буквы и цифры.
+    clean_text = clean_text.upper()
 
-        enriched = await enrich_text(
+    # Разрешённые российские буквы
+    letters = "АВЕКМНОРСТУХABEKMHOPCTYX"
+
+    pattern = re.compile(
+        rf"""
+        (?<![A-ZА-Я0-9])
+
+        [{letters}]
+        \s*
+        \d{{3}}
+        \s*
+        [{letters}]{{2}}
+        \s*
+        \d{{2,3}}
+
+        (?![A-ZА-Я0-9])
+        """,
+        re.IGNORECASE | re.VERBOSE,
+    )
+
+    matches = pattern.findall(
+        clean_text
+    )
+
+    result = []
+    seen = set()
+
+    for match in matches:
+
+        # Убираем пробелы
+        number = re.sub(
+            r"\s+",
+            "",
+            match,
+        )
+
+        number = normalize_number(
             number
         )
 
-        if enriched:
-            footers.append(
-                f"🤖 Номер на фото: {number}\n"
-                f"{enriched}"
+        if (
+            number
+            and number not in seen
+        ):
+
+            seen.add(number)
+            result.append(number)
+
+    return result
+
+
+async def enrich_text_with_ai(
+    text: str,
+    media=None,
+) -> tuple[str, list[str]]:
+
+    text = text or ""
+
+    # =========================================================
+    # 1. Ищем номера в тексте
+    # =========================================================
+
+    numbers = extract_numbers_from_text(
+        text
+    )
+
+    # =========================================================
+    # 2. Если в тексте номера нет,
+    #    проверяем фотографии через AI
+    # =========================================================
+
+    if not numbers and media:
+
+        try:
+
+            ai_numbers = await recognize_photos(
+                media
             )
 
-    if footers:
+        except Exception:
 
-        if result_text:
-            result_text += "\n\n"
+            logger.exception(
+                "Plate AI failed"
+            )
 
-        result_text += (
-            "\n\n━━━━━━━━━━━━━━\n"
-            + "\n\n".join(footers)
+            ai_numbers = []
+
+        seen = set(numbers)
+
+        for item in ai_numbers:
+
+            # AI может вернуть:
+            #
+            # {"number": "А001АА99"}
+            #
+            # или просто:
+            #
+            # "А001АА99"
+
+            if isinstance(
+                item,
+                str,
+            ):
+
+                number = item
+
+            else:
+
+                number = item.get(
+                    "number"
+                )
+
+            number = normalize_number(
+                number
+            )
+
+            if (
+                number
+                and number not in seen
+            ):
+
+                seen.add(number)
+                numbers.append(number)
+
+    # =========================================================
+    # 3. Номеров нет вообще
+    # =========================================================
+
+    if not numbers:
+
+        return (
+            text,
+            [],
         )
 
-    return result_text
+    # =========================================================
+    # 4. Проверяем каждый номер
+    #    через существующий агрегатор
+    # =========================================================
+
+    footers = []
+
+    for number in numbers:
+
+        try:
+
+            result = await aggregator.search(
+                number
+            )
+
+            footer = format_result(
+                number,
+                result,
+            )
+
+            footers.append(
+                footer
+            )
+
+        except Exception:
+
+            logger.exception(
+                "Error searching number: %s",
+                number,
+            )
+
+            footers.append(
+                "\n".join(
+                    [
+                        f"🚘 Номер: {number}",
+                        "❌ Не найден на сайте",
+                    ]
+                )
+            )
+
+    return (
+        text,
+        footers,
+    )
+
+
+def format_result(
+    number: str,
+    result,
+) -> str:
+    """
+    Формирует footer для одного номера.
+    """
+
+    lines = [
+        f"🚘 Номер: {number}",
+    ]
+
+    # =========================================================
+    # Ничего не нашли
+    # =========================================================
+
+    if not result.offers:
+
+        lines.append(
+            "❌ Не найден на сайте"
+        )
+
+        return "\n".join(lines)
+
+    # =========================================================
+    # Группируем предложения по сайтам
+    # =========================================================
+
+    grouped = {}
+
+    for offer in result.offers:
+
+        grouped.setdefault(
+            offer.source,
+            [],
+        ).append(
+            offer
+        )
+
+    # =========================================================
+    # Выводим результаты
+    # =========================================================
+
+    for source, offers in grouped.items():
+
+        lines.extend(
+            [
+                "",
+                f"🌐 {source}:",
+            ]
+        )
+
+        for offer in offers:
+
+            if offer.price is not None:
+
+                price = (
+                    f"{offer.price:,}"
+                    .replace(",", " ")
+                    + " ₽"
+                )
+
+                lines.append(
+                    f"💵 {price}"
+                )
+
+            else:
+
+                lines.append(
+                    "💵 Цена не указана"
+                )
+
+            if offer.number:
+
+                lines.append(
+                    f"🚘 {offer.number}"
+                )
+
+            if offer.seller:
+
+                lines.append(
+                    f"👤 {offer.seller}"
+                )
+
+            if offer.url:
+
+                lines.append(
+                    f"🔗 {offer.url}"
+                )
+
+    return "\n".join(lines)

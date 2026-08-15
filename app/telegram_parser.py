@@ -113,21 +113,25 @@ async def process_single_message(message, chat):
 
     text = message.text or ""
 
-    text = await enrich_text_with_ai(
+    text, footers = await enrich_text_with_ai(
         text,
         media_items,
     )
+
+    footer = "\n\n".join(footers)
 
     if media_items:
         await send_media(
             source=source,
             text=text,
             media=media_items,
+            footer=footer,
         )
     else:
         await send_text(
             source=source,
             text=text,
+            footer=footer,
         )
 
 
@@ -244,21 +248,25 @@ async def process_album(key):
         )
 
     # Проверяем номер
-    text = await enrich_text_with_ai(
+    text, footers = await enrich_text_with_ai(
         text,
         media_items,
     )
+
+    footer = "\n\n".join(footers)
 
     if media_items:
         await send_media(
             source=source,
             text=text,
             media=media_items,
+            footer=footer,
         )
     else:
         await send_text(
             source=source,
             text=text,
+            footer=footer,
         )
 
 

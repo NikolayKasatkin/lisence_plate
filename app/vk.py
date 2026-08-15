@@ -5,13 +5,27 @@ from urllib.parse import urlparse
 
 import httpx
 
-from app.config import VK_ENABLED, VK_GROUPS, VK_POLL_INTERVAL, VK_TOKEN, FILES_DIR
-from app.database import save_file, save_message
-from app.notifier import send_media, send_text
-from app.specnomer.enricher import enrich_message
-from app.pricing.aggregator import enrich_text
+from app.config import (
+    VK_ENABLED,
+    VK_GROUPS,
+    VK_POLL_INTERVAL,
+    VK_TOKEN,
+    FILES_DIR,
+)
 
-from app.plate_ai.service import enrich_text_with_ai
+from app.database import (
+    save_file,
+    save_message,
+)
+
+from app.notifier import (
+    send_media,
+    send_text,
+)
+
+from app.plate_ai.service import (
+    enrich_text_with_ai,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -136,10 +150,17 @@ class VKParser:
             )
 
         # ---------------------------------------------------------
-        # Specnomer
+        # Распознавание ВСЕХ номеров
+        # из текста + фотографий
         # ---------------------------------------------------------
 
-        footer = await enrich_message(text)
+        text, footers = await enrich_text_with_ai(
+            text,
+            media,
+        )
+
+        # Каждый номер получает отдельный блок
+        footer = "\n\n".join(footers)
 
         # ---------------------------------------------------------
         # Ссылка на конкретный пост VK
@@ -154,23 +175,18 @@ class VKParser:
         # Отправка
         # ---------------------------------------------------------
 
-        text = await enrich_text_with_ai(
-            text,
-            media,
-        )
-
-        # source = f"VK: @{group_name}"
-
         if media:
             await send_media(
-                source,
-                text,
-                media,
+                source=source,
+                text=text,
+                media=media,
+                footer=footer,
             )
         else:
             await send_text(
-                source,
-                text,
+                source=source,
+                text=text,
+                footer=footer,
             )
 
         logger.info(
