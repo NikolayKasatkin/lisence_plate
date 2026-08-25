@@ -74,14 +74,9 @@ services:
     env_file:
       - .env
 
-    environment:
-      SPECNOMER_API_URL: http://specnomer:8000
-
     depends_on:
       postgres:
         condition: service_healthy
-      specnomer:
-        condition: service_started
       autonomera777:
         condition: service_started
 
