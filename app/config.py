@@ -45,3 +45,17 @@ ENABLE_DIGIT_MEDIAN = (
     ).lower()
     == "true"
 )
+
+ENABLE_LETTER_MEDIAN = (
+    os.getenv(
+        "ENABLE_LETTER_MEDIAN",
+        "true",
+    ).lower() == "true"
+)
+
+ENABLE_SERIES_MEDIAN = (
+    os.getenv(
+        "ENABLE_SERIES_MEDIAN",
+        "true",
+    ).lower() == "true"
+)

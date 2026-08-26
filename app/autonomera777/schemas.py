@@ -22,3 +22,8 @@ class SearchResponse(BaseModel):
     number: str
     found: bool
     offers: list[Offer]
+
+
+class SearchLettersRequest(BaseModel):
+    letters: str
+    city: str | None = None

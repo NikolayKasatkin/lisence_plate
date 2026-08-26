@@ -30,6 +30,15 @@ from app.config import (
 
 from app.pricing.region_groups import get_autonomera_city
 
+from app.config import (
+    ENABLE_LETTER_MEDIAN,
+    ENABLE_SERIES_MEDIAN,
+)
+
+from app.pricing.region_groups import (
+    get_region_group,
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -45,6 +54,179 @@ AUTONOMERA777_URL = os.getenv(
 
 
 class PriceAggregator:
+
+    async def get_letter_statistics(
+        self,
+        source_number: str,
+    ):
+
+        if not ENABLE_LETTER_MEDIAN:
+            return None
+
+        letters = (
+            source_number[0]
+            + source_number[4]
+            + source_number[5]
+        )
+
+        try:
+
+            spec_mask = (
+                f"{letters[0]}"
+                f"***"
+                f"{letters[1]}"
+                f"{letters[2]}"
+            )
+
+            async with httpx.AsyncClient(
+                timeout=self.timeout
+            ) as client:
+
+                response = await client.post(
+                    f"{SPECNOMER_URL}/search",
+                    json={
+                        "number": spec_mask
+                    },
+                )
+
+                response.raise_for_status()
+
+                data = response.json()
+
+            offers = []
+
+            for item in data.get(
+                "results",
+                []
+            ):
+
+                offers.append(
+                    PriceOffer(
+                        source="Specnomer",
+                        number=item.get(
+                            "number"
+                        ),
+                        price=item.get(
+                            "price"
+                        ),
+                        url=item.get(
+                            "source_url"
+                        ),
+                        seller=item.get(
+                            "seller_name"
+                        ),
+                    )
+                )
+
+            city = get_autonomera_city(
+                source_number
+            )
+
+            autonomera_offers = (
+                await self.request_autonomera777_letters(
+                    letters,
+                    city,
+                )
+            )
+
+            offers.extend(
+                autonomera_offers
+            )
+
+            offers = filter_offers_by_source_region(
+                source_number=source_number,
+                offers=offers,
+            )
+
+            logger.info(
+                "Letter stats: Specnomer=%s Autonomera777=%s",
+                len(data.get("results", [])),
+                len(autonomera_offers),
+            )
+
+            prices = [
+                x.price
+                for x in offers
+                if x.price
+            ]
+
+            if not prices:
+                return None
+
+            return {
+                "letters": letters,
+                "count": len(prices),
+                "median": int(
+                    median(prices)
+                ),
+                "min": min(prices),
+                "max": max(prices),
+            }
+
+        except Exception:
+
+            logger.exception(
+                "Letter statistics failed"
+            )
+
+            return None
+
+
+    async def request_autonomera777_letters(
+        self,
+        letters: str,
+        city: str | None = None,
+    ):
+
+        try:
+
+            async with httpx.AsyncClient(
+                timeout=self.timeout
+            ) as client:
+
+                response = await client.post(
+                    f"{AUTONOMERA777_URL}/search-letters",
+                    json={
+                        "letters": letters,
+                        "city": city,
+                    },
+                )
+
+                response.raise_for_status()
+
+                data = response.json()
+
+            offers = []
+
+            for item in data.get(
+                "offers",
+                []
+            ):
+
+                offers.append(
+                    PriceOffer(
+                        source="Autonomera777",
+                        number=item.get("number"),
+                        price=item.get("price"),
+                        url=item.get("url"),
+                        seller=item.get("seller"),
+                    )
+                )
+
+            logger.info(
+                "Autonomera777 letter search returned %s offers",
+                len(offers),
+            )
+
+            return offers
+
+        except Exception:
+
+            logger.exception(
+                "Autonomera777 letter search failed"
+            )
+
+            return []
 
     async def request_autonomera777_digits(
         self,

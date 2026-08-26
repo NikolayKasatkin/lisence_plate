@@ -111,3 +111,17 @@ def filter_offers_by_source_region(
 
 def is_supported_region(number: str) -> bool:
     return get_region_group(number) is not None
+
+def get_series(number: str) -> str:
+    """
+    А222СК50 -> АСК
+    """
+
+    if len(number) < 6:
+        return ""
+
+    return (
+        number[0]
+        + number[4]
+        + number[5]
+    )

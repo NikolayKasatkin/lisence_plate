@@ -260,6 +260,12 @@ async def enrich_text_with_ai(
                 number
             )
 
+            letter_stats = (
+                await aggregator.get_letter_statistics(
+                    number
+                )
+            )
+
             if stats:
 
                 footer += (
@@ -278,6 +284,23 @@ async def enrich_text_with_ai(
                     ",",
                     " ",
                 )
+
+            if letter_stats:
+
+                footer += (
+                    "\n\n"
+                    "🔤 Аналитика по буквам\n\n"
+                    f"Буквы: {letter_stats['letters']}\n"
+                    f"Количество предложений: {letter_stats['count']}\n"
+                    f"Медиана: {letter_stats['median']:,} ₽\n"
+                    f"Мин: {letter_stats['min']:,} ₽\n"
+                    f"Макс: {letter_stats['max']:,} ₽"
+                )
+
+            footer = footer.replace(
+                ",",
+                " ",
+            )
 
             footers.append(
                 footer

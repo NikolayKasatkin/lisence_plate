@@ -158,3 +158,57 @@ class Autonomera777Client:
             response.raise_for_status()
 
             return response.text
+
+
+    async def search_letters(
+        self,
+        letters: str,
+        city: str | None = None,
+    ) -> str:
+
+        payload = {
+            "word1": letters[0],
+            "word2": letters[1],
+            "word3": letters[2],
+
+            "number1": "",
+            "number2": "",
+            "number3": "",
+            "number4": "",
+
+            "code": "",
+            "city": city or "",
+            "catid": "",
+            "type": "standart",
+        }
+
+        params = {
+            "number": json.dumps(
+                payload,
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+        }
+
+        headers = {
+            "User-Agent": (
+                "Mozilla/5.0 "
+                "(Macintosh; Intel Mac OS X 10_15_7)"
+            )
+        }
+
+        async with httpx.AsyncClient(
+            timeout=self.timeout,
+            headers=headers,
+            follow_redirects=True,
+        ) as client:
+
+            response = await client.get(
+                SEARCH_URL,
+                params=params,
+            )
+
+            response.raise_for_status()
+
+            return response.text
+        

@@ -17,6 +17,7 @@ from app.autonomera777.schemas import (
     Offer,
     SearchRequest,
     SearchResponse,
+    SearchLettersRequest,
 )
 
 
@@ -147,3 +148,24 @@ async def search_digits(
         "count": len(offers),
         "offers": offers,
     }
+
+@app.post("/search-letters")
+async def search_letters(
+    request: SearchLettersRequest,
+):
+
+    html = await client.search_letters(
+        request.letters,
+        request.city,
+    )
+
+    offers = parse_response(
+        html
+    )
+
+    return {
+        "letters": request.letters,
+        "count": len(offers),
+        "offers": offers,
+    }
+
