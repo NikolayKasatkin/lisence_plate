@@ -38,11 +38,13 @@ class PriceAggregator:
         number: str,
     ) -> list[PriceOffer]:
 
+        specnomer_number = number[:6]
+
         try:
             response = await client.post(
                 f"{SPECNOMER_URL}/search",
                 json={
-                    "number": number
+                    "number": specnomer_number
                 },
             )
 
