@@ -40,7 +40,11 @@ class PriceAggregator:
 
         specnomer_number = number[:6]
 
-        print(specnomer_number)
+        logger.info(
+            "Specnomer search: %s -> %s",
+            number,
+            specnomer_number,
+        )
 
         try:
             response = await client.post(
