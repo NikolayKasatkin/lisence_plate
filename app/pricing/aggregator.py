@@ -22,6 +22,14 @@ from app.pricing.region_groups import (
     is_supported_region,
 )
 
+from statistics import median
+
+from app.config import (
+    ENABLE_DIGIT_MEDIAN,
+)
+
+from app.pricing.region_groups import get_autonomera_city
+
 logger = logging.getLogger(__name__)
 
 
@@ -37,6 +45,62 @@ AUTONOMERA777_URL = os.getenv(
 
 
 class PriceAggregator:
+
+    async def request_autonomera777_digits(
+        self,
+        digits: str,
+        city: str | None = None,
+    ):
+
+        try:
+
+            async with httpx.AsyncClient(
+                timeout=self.timeout
+            ) as client:
+
+                response = await client.post(
+                    f"{AUTONOMERA777_URL}/search-digits",
+                    json={
+                        "number": digits,
+                        "city": city,
+                    },
+                )
+
+                response.raise_for_status()
+
+                data = response.json()
+
+                logger.info(
+                    "Autonomera777 digit search returned %s offers",
+                    len(data.get("offers", [])),
+                )
+
+            offers = []
+
+            for item in data.get(
+                "offers",
+                []
+            ):
+
+                offers.append(
+                    PriceOffer(
+                        source="Autonomera777",
+                        number=item.get("number"),
+                        price=item.get("price"),
+                        url=item.get("url"),
+                        seller=item.get("seller"),
+                    )
+                )
+
+            return offers
+
+        except Exception:
+
+            logger.exception(
+                "Autonomera777 digit search failed"
+            )
+
+            return []
 
     def __init__(self):
         self.timeout = 30
@@ -223,6 +287,141 @@ class PriceAggregator:
             offers=offers,
         )
 
+    async def get_digit_statistics(
+        self,
+        source_number: str,
+    ):
+        """
+        К222РВ977
+        ↓
+        *222**
+        ↓
+        статистика по одинаковым цифрам
+        """
+
+        if not ENABLE_DIGIT_MEDIAN:
+            return None
+
+        digits = source_number[1:4]
+
+        mask = f"*{digits}**"
+
+        try:
+
+            async with httpx.AsyncClient(
+                timeout=self.timeout
+            ) as client:
+
+                response = await client.post(
+                    f"{SPECNOMER_URL}/search",
+                    json={
+                        "number": mask
+                    },
+                )
+
+                response.raise_for_status()
+
+                data = response.json()
+
+            offers = []
+
+            for item in data.get(
+                "results",
+                []
+            ):
+
+                offers.append(
+                    PriceOffer(
+                        source="Specnomer",
+                        number=item.get(
+                            "number"
+                        ),
+                        price=item.get(
+                            "price"
+                        ),
+                        url=item.get(
+                            "source_url"
+                        ),
+                        seller=item.get(
+                            "seller_name"
+                        ),
+                    )
+                )
+
+            city = get_autonomera_city(
+                source_number
+            )
+
+            autonomera_offers = (
+                await self.request_autonomera777_digits(
+                    digits,
+                    city,
+                )
+            )
+
+            offers.extend(
+                autonomera_offers
+            )
+
+            logger.info(
+                "Digit stats: Specnomer=%s Autonomera777=%s",
+                len(data.get("results", [])),
+                len(autonomera_offers),
+            )
+
+            from app.pricing.region_groups import (
+                filter_offers_by_source_region,
+            )
+
+            offers = filter_offers_by_source_region(
+                source_number=source_number,
+                offers=offers,
+            )
+
+            specnomer_count = 0
+            autonomera_count = 0
+
+            for offer in offers:
+
+                if offer.source == "Specnomer":
+                    specnomer_count += 1
+
+                elif offer.source == "Autonomera777":
+                    autonomera_count += 1
+
+            prices = [
+                offer.price
+                for offer in offers
+                if offer.price
+            ]
+
+            if not prices:
+                return None
+
+            return {
+                "digits": digits,
+
+                "count": len(prices),
+
+                "specnomer_count": specnomer_count,
+                "autonomera_count": autonomera_count,
+
+                "median": int(
+                    median(prices)
+                ),
+
+                "min": min(prices),
+                "max": max(prices),
+            }
+
+        except Exception:
+
+            logger.exception(
+                "Digit statistics failed: %s",
+                source_number,
+            )
+
+            return None
 
 aggregator = PriceAggregator()
 
@@ -317,3 +516,5 @@ async def enrich_text(
                 )
 
     return "\n".join(lines)
+
+

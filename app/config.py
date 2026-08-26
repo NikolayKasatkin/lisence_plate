@@ -37,3 +37,11 @@ ENABLE_REGION_FILTER = (
     ).lower()
     == "true"
 )
+
+ENABLE_DIGIT_MEDIAN = (
+    os.getenv(
+        "ENABLE_DIGIT_MEDIAN",
+        "true",
+    ).lower()
+    == "true"
+)

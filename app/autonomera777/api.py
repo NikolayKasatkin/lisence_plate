@@ -124,3 +124,26 @@ async def search(
                 "Autonomera777 request failed"
             ),
         ) from exc
+    
+
+@app.post("/search-digits")
+async def search_digits(
+    request: SearchRequest,
+):
+
+    digits = request.number
+
+    html = await client.search_digits(
+        digits,
+        request.city,
+    )
+
+    offers = parse_response(
+        html
+    )
+
+    return {
+        "digits": digits,
+        "count": len(offers),
+        "offers": offers,
+    }

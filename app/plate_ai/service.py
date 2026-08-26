@@ -256,6 +256,29 @@ async def enrich_text_with_ai(
                 result,
             )
 
+            stats = await aggregator.get_digit_statistics(
+                number
+            )
+
+            if stats:
+
+                footer += (
+                    "\n\n"
+                    "📊 Аналитика\n\n"
+                    f"Цифры: {stats['digits']}\n"
+                    f"Количество предложений: {stats['count']}\n"
+                    f"Specnomer: {stats['specnomer_count']}\n"
+                    f"Autonomera777: {stats['autonomera_count']}\n\n"
+                    f"Медиана: {stats['median']:,} ₽\n"
+                    f"Мин: {stats['min']:,} ₽\n"
+                    f"Макс: {stats['max']:,} ₽"
+                )
+
+                footer = footer.replace(
+                    ",",
+                    " ",
+                )
+
             footers.append(
                 footer
             )

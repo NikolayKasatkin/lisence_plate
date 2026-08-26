@@ -7,6 +7,7 @@ class SearchRequest(BaseModel):
         min_length=1,
         max_length=30,
     )
+    city: str | None = None
 
 
 class Offer(BaseModel):

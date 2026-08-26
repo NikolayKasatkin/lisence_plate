@@ -14,6 +14,21 @@ REGION_GROUPS = {
     },
 }
 
+CITY_MAPPING = {
+    "moscow": "78",
+    "moscow_oblast": "51",
+}
+
+
+def get_autonomera_city(number: str) -> str | None:
+
+    group = get_region_group(number)
+
+    if not group:
+        return None
+
+    return CITY_MAPPING.get(group)
+
 
 def get_region(number: str) -> str | None:
     """
