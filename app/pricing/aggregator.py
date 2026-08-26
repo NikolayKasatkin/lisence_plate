@@ -40,6 +40,8 @@ class PriceAggregator:
 
         specnomer_number = number[:6]
 
+        print(specnomer_number)
+
         try:
             response = await client.post(
                 f"{SPECNOMER_URL}/search",
