@@ -29,3 +29,11 @@ SPECNOMER_API_URL = os.getenv(
     "SPECNOMER_API_URL",
     "http://specnomer:8000",
 )
+
+ENABLE_REGION_FILTER = (
+    os.getenv(
+        "ENABLE_REGION_FILTER",
+        "true",
+    ).lower()
+    == "true"
+)

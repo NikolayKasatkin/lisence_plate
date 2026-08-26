@@ -12,6 +12,15 @@ from app.pricing.schemas import (
     PriceResult,
 )
 
+from app.pricing.region_groups import (
+    filter_offers_by_source_region,
+)
+
+from app.config import ENABLE_REGION_FILTER
+
+from app.pricing.region_groups import (
+    is_supported_region,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -156,6 +165,22 @@ class PriceAggregator:
         number: str,
     ) -> PriceResult:
 
+        if (
+            ENABLE_REGION_FILTER
+            and not is_supported_region(number)
+        ):
+
+            logger.info(
+                "Region not supported: %s",
+                number,
+            )
+
+            return PriceResult(
+                requested_number=number,
+                found=False,
+                offers=[],
+            )
+
         async with httpx.AsyncClient(
             timeout=self.timeout
         ) as client:
@@ -185,6 +210,11 @@ class PriceAggregator:
         offers = (
             specnomer_offers
             + autonomera_offers
+        )
+
+        offers = filter_offers_by_source_region(
+            source_number=number,
+            offers=offers,
         )
 
         return PriceResult(

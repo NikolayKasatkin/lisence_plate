@@ -27,6 +27,8 @@ from app.plate_ai.service import (
     enrich_text_with_ai,
 )
 
+from app.config import ENABLE_REGION_FILTER
+
 logger = logging.getLogger(__name__)
 
 API_URL = "https://api.vk.com/method"
@@ -245,6 +247,12 @@ class VKParser:
             text,
             media,
         )
+
+        if ENABLE_REGION_FILTER and not footers:
+            logger.info(
+                "VK post skipped by region filter"
+            )
+            return
 
         # Каждый номер получает отдельный блок
         footer = "\n\n".join(footers)

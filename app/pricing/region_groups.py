@@ -1,0 +1,98 @@
+import re
+
+REGION_GROUPS = {
+    "moscow": {
+        "77", "97", "99",
+        "177", "197", "199",
+        "777", "797", "799", "977", "997",
+    },
+
+    "moscow_oblast": {
+        "50", "90",
+        "150", "190", "250", "550",
+        "750", "790",
+    },
+}
+
+
+def get_region(number: str) -> str | None:
+    """
+    А111АА777 -> 777
+    А111АА50  -> 50
+    """
+
+    if not number:
+        return None
+
+    match = re.search(r"(\d{2,3})$", number)
+
+    if not match:
+        return None
+
+    return match.group(1)
+
+
+def get_region_group(number: str) -> str | None:
+    region = get_region(number)
+
+    if not region:
+        return None
+
+    for group_name, regions in REGION_GROUPS.items():
+
+        if region in regions:
+            return group_name
+
+    return None
+
+
+def filter_offers_by_source_region(
+    source_number: str,
+    offers: list,
+):
+    """
+    Если исходный номер московский,
+    оставляем только московские предложения.
+    """
+
+    source_group = get_region_group(
+        source_number
+    )
+
+    if not source_group:
+        return offers
+
+    allowed_regions = REGION_GROUPS[
+        source_group
+    ]
+
+    import logging
+
+    logger = logging.getLogger(__name__)
+
+    filtered = []
+
+    for offer in offers:
+
+        offer_region = get_region(
+            offer.number
+        )
+
+        if not offer_region:
+            continue
+
+        if offer_region in allowed_regions:
+            filtered.append(
+                offer
+            )
+
+    logger.info(
+        "Region filter: %s -> %s offers",
+        source_number,
+        len(filtered),
+    )
+
+    return filtered
+
+def is_supported_region(number: str) -> bool:
+    return get_region_group(number) is not None

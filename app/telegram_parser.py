@@ -26,6 +26,8 @@ from app.notifier import (
 
 from app.plate_ai.service import enrich_text_with_ai
 
+from app.config import ENABLE_REGION_FILTER
+
 logger = logging.getLogger(__name__)
 
 client = TelegramClient("/app/session/user_session", API_ID, API_HASH)
@@ -117,6 +119,12 @@ async def process_single_message(message, chat):
         text,
         media_items,
     )
+
+    if ENABLE_REGION_FILTER and not footers:
+        logger.info(
+            "Message skipped by region filter"
+        )
+        return
 
     footer = "\n\n".join(footers)
 
@@ -252,6 +260,12 @@ async def process_album(key):
         text,
         media_items,
     )
+
+    if ENABLE_REGION_FILTER and not footers:
+        logger.info(
+            "Message skipped by region filter"
+        )
+        return
 
     footer = "\n\n".join(footers)
 

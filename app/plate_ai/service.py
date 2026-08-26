@@ -4,6 +4,12 @@ import re
 from app.plate_ai.client import recognize_photos
 from app.pricing.aggregator import aggregator
 
+from app.config import ENABLE_REGION_FILTER
+
+from app.pricing.region_groups import (
+    is_supported_region,
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -223,6 +229,21 @@ async def enrich_text_with_ai(
     footers = []
 
     for number in numbers:
+
+        if (
+            ENABLE_REGION_FILTER
+            and not is_supported_region(number)
+        ):
+
+            logger.info(
+                "Skip unsupported region: %s",
+                number,
+            )
+
+            return (
+                text,
+                [],
+            )
 
         try:
 
