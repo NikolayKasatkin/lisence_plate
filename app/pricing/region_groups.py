@@ -1,5 +1,7 @@
 import re
 
+from app.pricing.schemas import PriceOffer
+
 REGION_GROUPS = {
     "moscow": {
         "77", "97", "99",
@@ -125,3 +127,28 @@ def get_series(number: str) -> str:
         + number[4]
         + number[5]
     )
+
+def filter_by_region_length(
+    source_number: str,
+    offers: list[PriceOffer],
+) -> list[PriceOffer]:
+
+    source_region_len = len(
+        ''.join(filter(str.isdigit, source_number[6:]))
+    )
+
+    result = []
+
+    for offer in offers:
+
+        if not offer.number:
+            continue
+
+        offer_region = ''.join(
+            filter(str.isdigit, offer.number[6:])
+        )
+
+        if len(offer_region) == source_region_len:
+            result.append(offer)
+
+    return result

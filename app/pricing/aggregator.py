@@ -14,6 +14,7 @@ from app.pricing.schemas import (
 
 from app.pricing.region_groups import (
     filter_offers_by_source_region,
+    filter_by_region_length,
 )
 
 from app.config import ENABLE_REGION_FILTER
@@ -136,6 +137,11 @@ class PriceAggregator:
             offers = filter_offers_by_source_region(
                 source_number=source_number,
                 offers=offers,
+            )
+
+            offers = filter_by_region_length(
+                source_number,
+                offers,
             )
 
             logger.info(
@@ -463,6 +469,11 @@ class PriceAggregator:
             offers=offers,
         )
 
+        offers = filter_by_region_length(
+            source_number=number,
+            offers=offers,
+        )
+
         return PriceResult(
             requested_number=number,
             found=bool(offers),
@@ -551,13 +562,14 @@ class PriceAggregator:
                 len(autonomera_offers),
             )
 
-            from app.pricing.region_groups import (
-                filter_offers_by_source_region,
-            )
-
             offers = filter_offers_by_source_region(
                 source_number=source_number,
                 offers=offers,
+            )
+
+            offers = filter_by_region_length(
+                source_number,
+                offers,
             )
 
             specnomer_count = 0
