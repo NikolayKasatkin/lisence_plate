@@ -30,6 +30,11 @@ SPECNOMER_API_URL = os.getenv(
     "http://specnomer:8000",
 )
 
+PLATE_AI_URL = os.getenv(
+    "PLATE_AI_URL",
+    "http://plate-ai:8003"
+)
+
 ENABLE_REGION_FILTER = (
     os.getenv(
         "ENABLE_REGION_FILTER",
@@ -58,4 +63,27 @@ ENABLE_SERIES_MEDIAN = (
         "ENABLE_SERIES_MEDIAN",
         "true",
     ).lower() == "true"
+)
+
+DIGIT_RATIO = float(
+    os.getenv(
+        "DIGIT_RATIO",
+        "1.20",
+    )
+)
+
+LETTER_RATIO = float(
+    os.getenv(
+        "LETTER_RATIO",
+        "1.15",
+    )
+)
+
+OPENROUTER_URL = os.getenv("OPENROUTER_URL")
+
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
+
+OPENROUTER_MODEL = os.getenv(
+    "OPENROUTER_MODEL",
+    "google/gemma-4-26b-a4b-it:free",
 )

@@ -10,6 +10,10 @@ from app.pricing.region_groups import (
     is_supported_region,
 )
 
+from app.valuation.price_extractor import extract_price
+from app.valuation.llm_price_extractor import extract_price_llm
+from app.valuation.undervalued_detector import is_undervalued
+
 logger = logging.getLogger(__name__)
 
 
@@ -266,6 +270,43 @@ async def enrich_text_with_ai(
                 )
             )
 
+            post_price = extract_price(text)
+
+            if post_price is None:
+                try:
+                    post_price = await extract_price_llm(text)
+                except Exception:
+                    logger.exception(
+                        "Price extraction failed"
+                    )
+                    post_price = None
+
+            logger.info(
+                "Detected price: %s",
+                post_price,
+            )
+
+            is_good = True
+            valuation = None
+
+            if post_price is not None:
+
+                is_good, valuation = is_undervalued(
+                    post_price,
+                    stats,
+                    letter_stats,
+                )
+
+                if not is_good:
+
+                    logger.info(
+                        "Filtered number %s. Price=%s",
+                        number,
+                        post_price,
+                    )
+
+                    continue
+
             if stats:
 
                 footer += (
@@ -297,6 +338,45 @@ async def enrich_text_with_ai(
                     f"Макс: {letter_stats['max']:,} ₽"
                 )
 
+            if post_price is not None:
+
+                footer += (
+                    "\n\n"
+                    f"💰 Цена: {post_price:,} ₽"
+                )
+
+            else:
+
+                footer += (
+                    "\n\n"
+                    "💰 Цена: не найдена"
+                )
+
+            footer = footer.replace(
+                ",",
+                " ",
+            )
+
+            if valuation:
+
+                footer += "\n\n📈 К медиане:\n"
+
+                if valuation.get("digit"):
+
+                    footer += (
+                        f"\nЦифры: "
+                        f"{valuation['digit']['icon']} "
+                        f"{valuation['digit']['diff']}%"
+                    )
+
+                if valuation.get("letter"):
+
+                    footer += (
+                        f"\nБуквы: "
+                        f"{valuation['letter']['icon']} "
+                        f"{valuation['letter']['diff']}%"
+                    )
+
             footer = footer.replace(
                 ",",
                 " ",
@@ -321,6 +401,17 @@ async def enrich_text_with_ai(
                     ]
                 )
             )
+
+    if not footers:
+
+        logger.info(
+            "Message filtered by valuation"
+        )
+
+        return (
+            text,
+            [],
+        )
 
     return (
         text,

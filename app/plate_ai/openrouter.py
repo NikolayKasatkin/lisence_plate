@@ -2,24 +2,20 @@ import base64
 import json
 import logging
 import mimetypes
-import os
+import re
 from pathlib import Path
 
 import httpx
 
 from app.plate_ai.parser import parse_llm_response
 
+from app.config import (
+    OPENROUTER_URL,
+    OPENROUTER_API_KEY,
+    OPENROUTER_MODEL,
+)
 
 logger = logging.getLogger(__name__)
-
-OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-
-OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
-
-OPENROUTER_MODEL = os.getenv(
-    "OPENROUTER_MODEL",
-    "google/gemma-4-26b-a4b-it:free",
-)
 
 
 PROMPT = """
@@ -284,3 +280,155 @@ async def recognize_image(file_path: str) -> dict:
     )
 
     return parsed
+
+
+
+PRICE_PROMPT = """
+Извлеки цену продажи из текста объявления.
+
+ВАЖНО:
+
+На рынке красивых номеров часто пишут цену сокращённо.
+
+Примеры:
+
+1 -> 1 000 000
+1.2 -> 1 200 000
+1,2 -> 1 200 000
+
+300 -> 300 000
+450 -> 450 000
+999 -> 999 000
+
+1000 -> 1 000 000
+1500 -> 1 500 000
+
+Если число меньше 1000
+и выглядит как цена номера,
+считай что автор опустил три нуля.
+
+Если число от 1000 до 9999
+и выглядит как цена номера,
+считай что автор опустил ещё три нуля.
+
+Игнорируй:
+
+- телефоны
+- пробег
+- год выпуска
+- VIN
+- номера объявлений
+- госномера автомобилей
+
+Верни только JSON.
+
+Примеры:
+
+Текст:
+"А777АА99 300"
+
+Ответ:
+{
+  "price": 300000
+}
+
+Текст:
+"А777АА99 1"
+
+Ответ:
+{
+  "price": 1000000
+}
+
+Текст:
+"А777АА99 1.5"
+
+Ответ:
+{
+  "price": 1500000
+}
+
+Текст:
+"А777АА99 за 2 млн"
+
+Ответ:
+{
+  "price": 2000000
+}
+
+Если цена не найдена:
+
+{
+  "price": null
+}
+"""
+
+async def extract_price_from_text(
+    text: str,
+) -> int | None:
+
+    payload = {
+        "model": OPENROUTER_MODEL,
+        "messages": [
+            {
+                "role": "user",
+                "content": PRICE_PROMPT + "\n\n" + text,
+            }
+        ],
+    }
+
+    headers = {
+        "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+        "Content-Type": "application/json",
+    }
+
+    async with httpx.AsyncClient(
+        timeout=60,
+    ) as client:
+
+        response = await client.post(
+            OPENROUTER_URL,
+            headers=headers,
+            json=payload,
+        )
+
+        response.raise_for_status()
+
+        result = response.json()
+
+    content = (
+        result["choices"][0]
+        ["message"]["content"]
+    )
+
+    try:
+
+        content = content.strip()
+
+        content = re.sub(
+            r"^```json",
+            "",
+            content,
+            flags=re.I,
+        )
+
+        content = re.sub(
+            r"```$",
+            "",
+            content,
+        )
+
+        content = content.strip()
+
+        data = json.loads(content)
+
+        return data.get("price")
+
+    except Exception:
+
+        logger.exception(
+            "Failed to parse price. Content=%s",
+            content,
+        )
+
+        return None

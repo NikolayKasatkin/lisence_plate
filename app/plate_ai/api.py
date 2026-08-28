@@ -4,8 +4,9 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 
-from app.plate_ai.openrouter import recognize_image
+from app.plate_ai.openrouter import recognize_image, extract_price_from_text
 
+from pydantic import BaseModel
 
 app = FastAPI(
     title="Plate AI",
@@ -90,3 +91,20 @@ async def recognize(
                 os.unlink(temp_path)
             except OSError:
                 pass
+
+
+class PriceRequest(BaseModel):
+    text: str
+
+@app.post("/extract-price")
+async def extract_price(
+    request: PriceRequest,
+):
+
+    price = await extract_price_from_text(
+        request.text
+    )
+
+    return {
+        "price": price
+    }
