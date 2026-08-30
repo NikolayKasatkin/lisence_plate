@@ -11,7 +11,10 @@ from app.plate_ai.openrouter import (
     extract_plates_from_text,
 )
 
-from app.plate_ai.parser import find_candidate_numbers
+from app.plate_ai.parser import (
+    find_candidate_numbers,
+    find_candidate_positions,
+)
 
 from app.valuation.price_extractor import (
     extract_price as extract_price_regex,
@@ -211,60 +214,99 @@ async def list_plates(
     # =========================================================
     # 2. Текст — сначала дешёвый regex-фильтр на номера.
     #
-    #    Один номер в тексте: цену сначала пробуем достать
-    #    регуляркой (extract_price_regex) — она детерминирована
-    #    и не путает "300" с "300 000 000". LLM дёргаем только
-    #    если регулярка не справилась, либо номеров несколько
-    #    (тогда нужно ИИ, чтобы сопоставить каждой цену).
+    #    Текст режется на сегменты "от этого номера до
+    #    следующего", и для каждого сегмента отдельно пробуем
+    #    достать цену регуляркой (extract_price_regex) — она
+    #    детерминирована и не путает соседние номера/цены
+    #    местами, в отличие от LLM на длинном тексте с
+    #    несколькими номерами.
+    #
+    #    LLM (extract_plates_from_text) дёргаем только для
+    #    номеров, которым регулярка не смогла сопоставить цену
+    #    в своём сегменте (например общая цена на пару номеров:
+    #    "А111АА11 и В222ВВ22 парой 3 млн") — и используем её
+    #    результат только для ЭТИХ номеров, не перезаписывая
+    #    то, что уже нашла регулярка.
     # =========================================================
 
     candidates = find_candidate_numbers(text)
 
     if candidates:
 
-        text_numbers = []
+        clean_text, positions = find_candidate_positions(text)
 
-        if len(candidates) == 1:
-            regex_price = extract_price_regex(text)
+        segment_prices: dict[str, int] = {}
 
-            if regex_price is not None:
-                text_numbers = [
-                    {
-                        "number": candidates[0],
-                        "price": regex_price,
-                    }
-                ]
+        for i, (start, end, number) in enumerate(positions):
 
-        if not text_numbers:
+            next_start = (
+                positions[i + 1][0]
+                if i + 1 < len(positions)
+                else len(clean_text)
+            )
+
+            segment = clean_text[end:next_start]
+
+            price = extract_price_regex(segment)
+
+            if price is not None and number not in segment_prices:
+                segment_prices[number] = price
+
+        covered = set(segment_prices.keys())
+
+        unresolved = [
+            number
+            for number in candidates
+            if number not in covered
+        ]
+
+        text_numbers = [
+            {"number": number, "price": price}
+            for number, price in segment_prices.items()
+        ]
+
+        if unresolved:
 
             try:
                 text_result = await extract_plates_from_text(text)
-                text_numbers = text_result.get("numbers", [])
+                llm_numbers = text_result.get("numbers", [])
             except Exception:
                 logger.exception("Text plate extraction failed")
-                text_numbers = []
+                llm_numbers = []
 
-        covered = set()
+            for item in llm_numbers:
+
+                number = item.get("number")
+
+                if number and number not in covered:
+                    covered.add(number)
+                    text_numbers.append(item)
 
         for item in text_numbers:
 
             number = item.get("number")
 
             if number:
-                covered.add(number)
                 results.setdefault(number, item.get("price"))
 
         # Номер, который нашёл regex, но цену определить
-        # не удалось, всё равно попадает в ответ.
+        # не удалось нигде, всё равно попадает в ответ.
         for number in candidates:
 
             if number not in results and number not in covered:
                 results[number] = None
 
     # =========================================================
-    # 3. Фолбэк: цена написана в тексте отдельно от номера
-    #    (например подпись к фото "300"), поэтому номер
-    #    (с фото или из текста) остался без цены.
+    # 3. Фолбэк: цена написана в тексте отдельно от номера,
+    #    а в самом тексте нет НИ ОДНОГО номера-паттерна —
+    #    например подпись к фото "300" (номер только на фото).
+    #
+    #    Работает ТОЛЬКО когда candidates пуст: если в тексте
+    #    вообще есть номера (даже не относящиеся к недостающей
+    #    цене с фото), слепой прогон regex/LLM по всему тексту
+    #    рискует подхватить чужую цену (например относящуюся
+    #    к другому номеру/паре в этом же посте) и присвоить её
+    #    не тому номеру — это уже разобрал шаг 2 сам.
     #
     #    Сначала регулярка, LLM — только если она не справилась.
     # =========================================================
@@ -275,7 +317,7 @@ async def list_plates(
         if price is None
     ]
 
-    if missing and text:
+    if missing and text and not candidates:
 
         fallback_price = extract_price_regex(text)
 

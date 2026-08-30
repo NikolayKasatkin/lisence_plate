@@ -99,6 +99,44 @@ def find_candidate_numbers(text):
     return numbers
 
 
+def find_candidate_positions(text):
+    """
+    Как find_candidate_numbers, но сохраняет позицию каждого
+    вхождения (без дедупа) — нужно, чтобы разбить текст на
+    сегменты "от этого номера до следующего" и искать цену
+    для каждого номера отдельно, а не по всему тексту сразу.
+
+    Возвращает (clean_text, [(start, end, number), ...]) —
+    позиции относятся к clean_text (после upper()/удаления
+    HTML-тегов), а не к исходному text, поэтому сегменты нужно
+    вырезать именно из clean_text.
+    """
+
+    if not text:
+        return "", []
+
+    clean_text = re.sub(
+        r"<[^>]+>",
+        " ",
+        text,
+    ).upper()
+
+    positions = []
+
+    for match in PLATE_CANDIDATE_RE.finditer(clean_text):
+
+        number = normalize_number(
+            re.sub(r"\s+", "", match.group(0))
+        )
+
+        if number:
+            positions.append(
+                (match.start(), match.end(), number)
+            )
+
+    return clean_text, positions
+
+
 def extract_json(text):
     if not text:
         return {}
