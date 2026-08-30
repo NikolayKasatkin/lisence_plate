@@ -2,6 +2,7 @@ import asyncio
 import logging
 import os
 import re
+from datetime import date, datetime
 
 import httpx
 
@@ -33,6 +34,29 @@ def extract_listing_id(url: str | None) -> int | None:
     match = LISTING_ID_RE.search(url)
 
     return int(match.group(1)) if match else None
+
+
+def is_recent(date_str: str | None, max_age_days: int = 1) -> bool:
+    """
+    Лента "все объявления по городу" отсортирована не строго
+    по свежести (продвигаемые объявления могут годами висеть
+    в топе). Поэтому "id раньше не встречался" — недостаточное
+    условие для уведомления, нужно ещё проверить дату
+    размещения.
+    """
+
+    if not date_str:
+        return False
+
+    try:
+        listing_date = datetime.strptime(
+            date_str.strip(),
+            "%d.%m.%Y",
+        ).date()
+    except (ValueError, TypeError):
+        return False
+
+    return (date.today() - listing_date).days <= max_age_days
 
 
 async def browse_city(
@@ -123,6 +147,16 @@ async def process_city(
 
         if db_id is None:
             # Уже обрабатывали это объявление раньше.
+            continue
+
+        if not is_recent(offer.get("date")):
+            logger.info(
+                "Skip stale listing (not recently posted): "
+                "%s/%s date=%s",
+                city_name,
+                listing_id,
+                offer.get("date"),
+            )
             continue
 
         number = normalize_number(offer.get("number"))

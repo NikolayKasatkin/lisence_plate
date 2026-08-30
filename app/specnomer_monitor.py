@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+from datetime import date, datetime
 
 import httpx
 
@@ -29,6 +30,27 @@ REGION_FILTER = "2_4"
 FALLBACK_SOURCE_URL = "https://specnomer.org/"
 
 repository = SpecnomerRepository()
+
+
+def is_recent(date_str: str | None, max_age_days: int = 1) -> bool:
+    """
+    "Новое для нашей базы" (external_id раньше не встречался)
+    не значит "реально свежее" — окно /browse-new не гарантирует
+    строгую сортировку по времени. Проверяем ещё и дату.
+    """
+
+    if not date_str:
+        return False
+
+    try:
+        listing_date = datetime.strptime(
+            date_str.strip(),
+            "%d.%m.%Y",
+        ).date()
+    except (ValueError, TypeError):
+        return False
+
+    return (date.today() - listing_date).days <= max_age_days
 
 
 async def browse(client: httpx.AsyncClient) -> list[dict]:
@@ -78,6 +100,15 @@ async def process(client: httpx.AsyncClient):
     new_items = repository.mark_new(items)
 
     for item in new_items:
+
+        if not is_recent(item.get("date")):
+            logger.info(
+                "Skip stale listing (not recently posted): "
+                "%s date=%s",
+                item.get("external_id"),
+                item.get("date"),
+            )
+            continue
 
         number = normalize_number(item.get("number"))
         price = item.get("price")
