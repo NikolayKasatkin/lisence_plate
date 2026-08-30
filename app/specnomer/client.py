@@ -92,8 +92,84 @@ class SpecnomerClient:
             seller_nick=item.get("nick"),
             date=item.get("date"),
             mask=item.get("mask"),
-            source_url=None,
+            source_url=(
+                f"{BASE_URL}/n/{external_id}"
+                if external_id
+                else None
+            ),
         )
+
+    async def browse_new(
+        self,
+        region2: str = "2_4",
+        page: int = 0,
+    ) -> list[SpecnomerListing]:
+        """
+        Лента последних объявлений по региону, без фильтра
+        по конкретному номеру — для мониторинга новых
+        объявлений.
+
+        region2="2_4": 2 = Москва, 4 = Московская область.
+        """
+
+        headers = {
+            "User-Agent": (
+                "Mozilla/5.0 "
+                "(Macintosh; Intel Mac OS X 10_15_7) "
+                "AppleWebKit/537.36 "
+                "(KHTML, like Gecko) "
+                "Chrome/151.0 Safari/537.36"
+            ),
+            "Accept": (
+                "application/json, "
+                "text/plain, */*"
+            ),
+            "Referer": (
+                f"{BASE_URL}/number/search/"
+            ),
+        }
+
+        payload = {
+            "page": page,
+            "u": "",
+            "price_from": "0",
+            "price_to": "100000000",
+            "type": "sell",
+            "number_type": "auto",
+            "num": "*" * 8,
+            "region2": region2,
+            "price": "0;100000000",
+            "sort": "",
+        }
+
+        logger.info(
+            "Specnomer browse: region2=%s page=%s",
+            region2,
+            page,
+        )
+
+        async with httpx.AsyncClient(
+            timeout=self.timeout,
+            follow_redirects=True,
+            headers=headers,
+        ) as client:
+
+            response = await client.post(
+                SEARCH_URL,
+                data=payload,
+            )
+
+            response.raise_for_status()
+
+            data = response.json()
+
+        items = data.get("ok", [])
+
+        return [
+            self.parse_listing(item)
+            for item in items
+            if isinstance(item, dict)
+        ]
 
     async def search(
         self,

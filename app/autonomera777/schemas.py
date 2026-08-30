@@ -27,3 +27,13 @@ class SearchResponse(BaseModel):
 class SearchLettersRequest(BaseModel):
     letters: str
     city: str | None = None
+
+
+class BrowseRequest(BaseModel):
+    city: str
+
+
+class BrowseResponse(BaseModel):
+    city: str
+    count: int
+    offers: list[Offer]

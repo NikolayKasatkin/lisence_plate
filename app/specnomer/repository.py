@@ -11,6 +11,69 @@ class SpecnomerRepository:
     def __init__(self, database_url: str = DATABASE_URL):
         self.database_url = database_url
 
+    def mark_new(
+        self,
+        items: list[dict],
+    ) -> list[dict]:
+        """
+        Вставляет объявления в specnomer.listing, если их там
+        ещё нет, и возвращает только те, что оказались новыми
+        (уже существующие по external_id — молча пропускаются).
+
+        Используется мониторингом новых объявлений
+        (app/specnomer_monitor.py) для дедупликации.
+        """
+
+        if not items:
+            return []
+
+        new_items = []
+
+        with psycopg.connect(self.database_url) as conn:
+
+            with conn.cursor() as cur:
+
+                for item in items:
+
+                    external_id = item.get("external_id")
+
+                    if not external_id:
+                        continue
+
+                    cur.execute(
+                        """
+                        INSERT INTO specnomer.listing (
+                            external_id,
+                            number,
+                            region,
+                            seller_name,
+                            seller_nick,
+                            source,
+                            source_url
+                        )
+                        VALUES (%s, %s, %s, %s, %s, %s, %s)
+                        ON CONFLICT (external_id)
+                        DO NOTHING
+                        RETURNING external_id
+                        """,
+                        (
+                            external_id,
+                            item.get("number"),
+                            item.get("region"),
+                            item.get("seller_name"),
+                            item.get("seller_nick"),
+                            item.get("source", "specnomer.org"),
+                            item.get("source_url"),
+                        ),
+                    )
+
+                    if cur.fetchone():
+                        new_items.append(item)
+
+            conn.commit()
+
+        return new_items
+
     def save_results(
         self,
         items: list[SpecnomerListing],

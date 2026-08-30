@@ -115,6 +115,16 @@ async def build_number_message(
             number
         )
 
+        # Если source сам является ссылкой на конкретное
+        # объявление (например мониторинг autonomera777),
+        # это же объявление может найтись среди "аналогов" —
+        # убираем self-match, чтобы не дублировать его в сообщении.
+        result.offers = [
+            offer
+            for offer in result.offers
+            if offer.url != source
+        ]
+
         stats = await aggregator.get_digit_statistics(
             number
         )

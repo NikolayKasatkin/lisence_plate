@@ -15,6 +15,14 @@ VK_TOKEN = os.environ.get("VK_TOKEN", "")
 VK_GROUPS = [x.strip().lstrip("@") for x in os.environ.get("VK_GROUPS", "").split(",") if x.strip()]
 VK_POLL_INTERVAL = float(os.environ.get("VK_POLL_INTERVAL", "3"))
 
+AUTONOMERA777_MONITOR_POLL_INTERVAL = float(
+    os.environ.get("AUTONOMERA777_MONITOR_POLL_INTERVAL", "60")
+)
+
+SPECNOMER_MONITOR_POLL_INTERVAL = float(
+    os.environ.get("SPECNOMER_MONITOR_POLL_INTERVAL", "60")
+)
+
 POSTGRES_HOST = os.environ.get("POSTGRES_HOST", "postgres")
 POSTGRES_PORT = int(os.environ.get("POSTGRES_PORT", "5432"))
 POSTGRES_DB = os.environ["POSTGRES_DB"]

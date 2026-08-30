@@ -15,6 +15,11 @@ class SearchRequest(BaseModel):
     number: str
 
 
+class BrowseRequest(BaseModel):
+    region2: str = "2_4"
+    page: int = 0
+
+
 client = SpecnomerClient(
     timeout=30,
     request_delay=0.5,
@@ -59,6 +64,47 @@ async def search(request: SearchRequest):
             "recognized": True,
             "found": bool(results),
             "number": number,
+            "results": [
+                {
+                    "external_id": item.external_id,
+                    "number": item.number,
+                    "price": item.price,
+                    "region": item.region,
+                    "seller_name": item.seller_name,
+                    "seller_nick": item.seller_nick,
+                    "date": item.date,
+                    "source": item.source,
+                    "source_url": item.source_url,
+                }
+                for item in results
+            ],
+        }
+
+    except Exception as e:
+
+        raise HTTPException(
+            status_code=500,
+            detail=str(e),
+        )
+
+
+@app.post("/browse-new")
+async def browse_new(request: BrowseRequest):
+    """
+    Лента последних объявлений по региону, без фильтра
+    по конкретному номеру — используется монитором новых
+    объявлений (app/specnomer_monitor.py).
+    """
+
+    try:
+
+        results = await client.browse_new(
+            region2=request.region2,
+            page=request.page,
+        )
+
+        return {
+            "count": len(results),
             "results": [
                 {
                     "external_id": item.external_id,

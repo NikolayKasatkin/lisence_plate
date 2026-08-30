@@ -52,6 +52,17 @@ services:
 
     restart: unless-stopped
 
+  specnomer-monitor:
+    build: .
+    container_name: specnomer_monitor
+    command: python -m app.specnomer_monitor
+    env_file:
+      - .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
   autonomera777:
     build: .
     container_name: autonomera777
@@ -63,6 +74,20 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    restart: unless-stopped
+
+
+  autonomera777-monitor:
+    build: .
+    container_name: autonomera777_monitor
+    command: python -m app.autonomera777_monitor
+    env_file:
+      - .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      autonomera777:
+        condition: service_started
     restart: unless-stopped
 
 

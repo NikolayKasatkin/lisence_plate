@@ -1,5 +1,7 @@
+import asyncio
 import json
 import logging
+import re
 
 import httpx
 
@@ -11,6 +13,25 @@ BASE_URL = "https://autonomera777.ru"
 SEARCH_URL = (
     f"{BASE_URL}/ajax/get_numbers.php"
 )
+
+PAGE_SIZE = 20
+
+ADVERT_ID_RE = re.compile(r"advert-id-\d+")
+
+DEFAULT_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 "
+        "(Macintosh; Intel Mac OS X 10_15_7) "
+        "AppleWebKit/537.36 "
+        "(KHTML, like Gecko) "
+        "Chrome/151.0 Safari/537.36"
+    ),
+    "Accept": (
+        "text/html,application/xhtml+xml,"
+        "application/xml;q=0.9,*/*;q=0.8"
+    ),
+    "Referer": BASE_URL + "/",
+}
 
 
 class Autonomera777Client:
@@ -54,62 +75,90 @@ class Autonomera777Client:
             "type": "standart",
         }
 
+    async def _fetch_pages(
+        self,
+        payload: dict,
+        max_pages: int = 5,
+        request_delay: float = 0.3,
+    ) -> str:
+        """
+        Постранично собирает HTML со всех страниц результата.
+
+        autonomera777.ru отдаёт максимум PAGE_SIZE (20)
+        объявлений за один запрос — следующая страница
+        запрашивается через параметр `start` (offset).
+        """
+
+        html_parts = []
+
+        async with httpx.AsyncClient(
+            timeout=self.timeout,
+            headers=DEFAULT_HEADERS,
+            follow_redirects=True,
+        ) as client:
+
+            for page in range(max_pages):
+
+                params = {
+                    "number": json.dumps(
+                        payload,
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    ),
+                    "start": str(page * PAGE_SIZE),
+                }
+
+                response = await client.get(
+                    SEARCH_URL,
+                    params=params,
+                )
+
+                response.raise_for_status()
+
+                page_html = response.text
+
+                html_parts.append(page_html)
+
+                count = len(
+                    ADVERT_ID_RE.findall(page_html)
+                )
+
+                if count < PAGE_SIZE:
+                    break
+
+                if (
+                    request_delay > 0
+                    and page < max_pages - 1
+                ):
+                    await asyncio.sleep(request_delay)
+
+        return "".join(html_parts)
+
     async def search(
         self,
         number: str,
+        max_pages: int = 5,
     ) -> str:
 
         payload = self.build_payload(
             number
         )
 
-        params = {
-            "number": json.dumps(
-                payload,
-                ensure_ascii=False,
-                separators=(",", ":"),
-            )
-        }
-
-        headers = {
-            "User-Agent": (
-                "Mozilla/5.0 "
-                "(Macintosh; Intel Mac OS X 10_15_7) "
-                "AppleWebKit/537.36 "
-                "(KHTML, like Gecko) "
-                "Chrome/151.0 Safari/537.36"
-            ),
-            "Accept": (
-                "text/html,application/xhtml+xml,"
-                "application/xml;q=0.9,*/*;q=0.8"
-            ),
-            "Referer": BASE_URL + "/",
-        }
-
         logger.info(
             "Autonomera777 search: %s",
             number,
         )
 
-        async with httpx.AsyncClient(
-            timeout=self.timeout,
-            headers=headers,
-            follow_redirects=True,
-        ) as client:
-
-            response = await client.get(
-                SEARCH_URL,
-                params=params,
-            )
-
-            response.raise_for_status()
-
-            return response.text
+        return await self._fetch_pages(
+            payload,
+            max_pages=max_pages,
+        )
 
     async def search_digits(
         self,
         digits: str,
         city: str | None = None,
+        max_pages: int = 5,
     ) -> str:
 
         payload = {
@@ -129,41 +178,22 @@ class Autonomera777Client:
             "type": "standart",
         }
 
-        params = {
-            "number": json.dumps(
-                payload,
-                ensure_ascii=False,
-                separators=(",", ":"),
-            )
-        }
+        logger.info(
+            "Autonomera777 search-digits: %s city=%s",
+            digits,
+            city,
+        )
 
-        headers = {
-            "User-Agent": (
-                "Mozilla/5.0 "
-                "(Macintosh; Intel Mac OS X 10_15_7)"
-            )
-        }
-
-        async with httpx.AsyncClient(
-            timeout=self.timeout,
-            headers=headers,
-            follow_redirects=True,
-        ) as client:
-
-            response = await client.get(
-                SEARCH_URL,
-                params=params,
-            )
-
-            response.raise_for_status()
-
-            return response.text
-
+        return await self._fetch_pages(
+            payload,
+            max_pages=max_pages,
+        )
 
     async def search_letters(
         self,
         letters: str,
         city: str | None = None,
+        max_pages: int = 5,
     ) -> str:
 
         payload = {
@@ -182,6 +212,46 @@ class Autonomera777Client:
             "type": "standart",
         }
 
+        logger.info(
+            "Autonomera777 search-letters: %s city=%s",
+            letters,
+            city,
+        )
+
+        return await self._fetch_pages(
+            payload,
+            max_pages=max_pages,
+        )
+
+    async def browse_new(
+        self,
+        city: str,
+    ) -> str:
+        """
+        Возвращает ленту последних объявлений по городу
+        без фильтра по конкретному номеру/буквам.
+
+        Специально БЕЗ пагинации: мониторингу новых
+        объявлений нужна только самая свежая страница.
+        """
+
+        payload = {
+            "word1": "",
+            "word2": "",
+            "word3": "",
+
+            "number1": "",
+            "number2": "",
+            "number3": "",
+            "number4": "",
+
+            "code": "",
+
+            "city": city,
+            "catid": "",
+            "type": "standart",
+        }
+
         params = {
             "number": json.dumps(
                 payload,
@@ -190,16 +260,14 @@ class Autonomera777Client:
             )
         }
 
-        headers = {
-            "User-Agent": (
-                "Mozilla/5.0 "
-                "(Macintosh; Intel Mac OS X 10_15_7)"
-            )
-        }
+        logger.info(
+            "Autonomera777 browse: city=%s",
+            city,
+        )
 
         async with httpx.AsyncClient(
             timeout=self.timeout,
-            headers=headers,
+            headers=DEFAULT_HEADERS,
             follow_redirects=True,
         ) as client:
 
@@ -211,4 +279,3 @@ class Autonomera777Client:
             response.raise_for_status()
 
             return response.text
-        

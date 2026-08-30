@@ -4,13 +4,19 @@
 CREATE TABLE IF NOT EXISTS messages (
     id BIGSERIAL PRIMARY KEY,
     dataflow_dttm TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    source_type TEXT NOT NULL CHECK (source_type IN ('telegram', 'vk')),
+    source_type TEXT NOT NULL CHECK (source_type IN ('telegram', 'vk', 'autonomera777')),
     channel_id BIGINT NOT NULL,
     channel_username TEXT,
     message_id BIGINT NOT NULL,
     message_txt TEXT,
     UNIQUE (source_type, channel_id, message_id)
 );
+
+-- На случай, если таблица уже существовала со старым constraint
+-- (только 'telegram', 'vk') — расширяем его idempotent-но.
+ALTER TABLE messages DROP CONSTRAINT IF EXISTS messages_source_type_check;
+ALTER TABLE messages ADD CONSTRAINT messages_source_type_check
+    CHECK (source_type IN ('telegram', 'vk', 'autonomera777'));
 
 CREATE TABLE IF NOT EXISTS files (
     id BIGSERIAL PRIMARY KEY,

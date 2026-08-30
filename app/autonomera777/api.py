@@ -18,6 +18,8 @@ from app.autonomera777.schemas import (
     SearchRequest,
     SearchResponse,
     SearchLettersRequest,
+    BrowseRequest,
+    BrowseResponse,
 )
 
 
@@ -168,4 +170,51 @@ async def search_letters(
         "count": len(offers),
         "offers": offers,
     }
+
+
+@app.post(
+    "/browse-new",
+    response_model=BrowseResponse,
+)
+async def browse_new(
+    request: BrowseRequest,
+):
+    """
+    Лента последних объявлений по городу без фильтра
+    по конкретному номеру — используется монитором новых
+    объявлений (app/autonomera777_monitor.py).
+    """
+
+    try:
+
+        html = await client.browse_new(
+            request.city
+        )
+
+        offers = parse_response(
+            html
+        )
+
+        result = [
+            Offer(**offer)
+            for offer in offers
+        ]
+
+        return BrowseResponse(
+            city=request.city,
+            count=len(result),
+            offers=result,
+        )
+
+    except Exception as exc:
+
+        logger.exception(
+            "Autonomera777 browse failed: city=%s",
+            request.city,
+        )
+
+        raise HTTPException(
+            status_code=502,
+            detail="Autonomera777 browse failed",
+        ) from exc
 
