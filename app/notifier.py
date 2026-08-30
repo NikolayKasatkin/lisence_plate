@@ -156,20 +156,14 @@ def build_text(
     return result
 
 
-async def send_text(
-    source: str,
-    text: str,
-    footer: str | list[str] | None = None,
-):
+async def send_text(text: str):
     """
-    Отправка обычного сообщения в Telegram.
-    """
+    Отправка готового текста сообщения в Telegram.
 
-    body = build_text(
-        source,
-        text,
-        footer,
-    )
+    Текст уже полностью сформирован вызывающей стороной
+    (см. app/plate_ai/service.py::build_number_message) —
+    без HTML, ссылки Telegram подсвечивает сам.
+    """
 
     async with httpx.AsyncClient(
         timeout=120
@@ -179,8 +173,7 @@ async def send_text(
             f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
             data={
                 "chat_id": str(TARGET_CHAT_ID),
-                "text": body,
-                "parse_mode": "HTML",
+                "text": text,
                 "disable_web_page_preview": "true",
             },
         )

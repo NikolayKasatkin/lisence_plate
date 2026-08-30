@@ -1,68 +1,115 @@
 import re
 
 
+MIN_PLATE_PRICE = 1_000
+MAX_PLATE_PRICE = 100_000_000
+
+
+def _in_range(price: int) -> int | None:
+    if MIN_PLATE_PRICE <= price <= MAX_PLATE_PRICE:
+        return price
+    return None
+
+
 def extract_price(text: str) -> int | None:
+    """
+    Регулярка для сокращённых цен красивых номеров.
+
+    2 млн        -> 2 000 000
+    500 тыс      -> 500 000
+    500к         -> 500 000
+    1 000 000 ₽  -> 1 000 000
+    1200000 руб  -> 1 200 000
+    1 000 000    -> 1 000 000  (уже с разделителями)
+    1.5 / 1,2    -> 1 500 000 / 1 200 000  (доли миллиона)
+    300 / 50     -> 300 000 / 50 000       (< 1000 -> ×1000)
+    1500         -> 1 500 000              (1000-9999 -> ×1000)
+    13000 / 15000 -> 13 000 / 15 000       (>= 10000 -> уже полная цена)
+    """
+
+    if not text:
+        return None
 
     text = text.lower()
 
-    patterns = [
+    # =========================================================
+    # Явные единицы измерения
+    # =========================================================
 
-        # 1.5 млн
-        r"(\d+(?:[.,]\d+)?)\s*млн",
-
-        # 500 тыс
-        r"(\d+(?:[.,]\d+)?)\s*тыс",
-
-        # 500к
-        r"(\d+(?:[.,]\d+)?)\s*к\b",
-
-        # 1 000 000 ₽
-        r"(\d[\d\s]{3,})\s*(?:₽|руб|р\b)",
-
-        # 1 000 000
-        r"(\d{1,3}(?:\s\d{3})+)",
-
-        # 1.000.000
-        r"(\d{1,3}(?:\.\d{3})+)",
-
-        # 1000000
-        r"(\d{5,})",
-    ]
-
-    for pattern in patterns:
+    for pattern, multiplier in (
+        (r"(\d+(?:[.,]\d+)?)\s*млн", 1_000_000),
+        (r"(\d+(?:[.,]\d+)?)\s*тыс", 1_000),
+        (r"(\d+(?:[.,]\d+)?)\s*к\b", 1_000),
+    ):
 
         match = re.search(pattern, text)
 
-        if not match:
-            continue
+        if match:
+            value = float(match.group(1).replace(",", "."))
+            return _in_range(int(value * multiplier))
 
-        value = match.group(1)
+    # =========================================================
+    # Явно обозначенная валюта: 1 000 000 ₽ / 1200000 руб
+    # =========================================================
 
-        if "млн" in match.group(0):
-            return int(float(value.replace(",", ".")) * 1_000_000)
+    match = re.search(
+        r"(\d[\d\s.]{2,})\s*(?:₽|руб|р\b)",
+        text,
+    )
 
-        if "тыс" in match.group(0):
-            return int(float(value.replace(",", ".")) * 1_000)
+    if match:
+        digits = re.sub(r"[^\d]", "", match.group(1))
 
-        if "к" in match.group(0):
-            return int(float(value.replace(",", ".")) * 1_000)
+        if digits:
+            return _in_range(int(digits))
 
-        value = value.replace(" ", "")
-        value = value.replace(".", "")
-        value = value.replace(",", "")
+    # =========================================================
+    # Число уже отформатировано разделителями разрядов:
+    # 1 000 000 / 1.000.000
+    # =========================================================
 
-        MIN_PLATE_PRICE = 10_000
-        MAX_PLATE_PRICE = 100_000_000
+    match = re.search(
+        r"\b\d{1,3}(?:[ .]\d{3})+\b",
+        text,
+    )
 
-        price = int(value)
+    if match:
+        digits = re.sub(r"[^\d]", "", match.group(0))
+        return _in_range(int(digits))
 
-        if not (
-            MIN_PLATE_PRICE
-            <= price
-            <= MAX_PLATE_PRICE
-        ):
-            return None
+    # =========================================================
+    # Дробное число без единиц измерения: 1.5 / 1,2 -> млн
+    # =========================================================
 
-        return price
-    
+    match = re.search(
+        r"\b\d+[.,]\d+\b",
+        text,
+    )
+
+    if match:
+        value = float(match.group(0).replace(",", "."))
+        return _in_range(int(value * 1_000_000))
+
+    # =========================================================
+    # Голое целое число без разделителей и единиц измерения.
+    #
+    # На рынке красивых номеров цену часто сокращают:
+    # < 1000       -> автор опустил 3 нуля (300 -> 300 000)
+    # 1000-9999    -> автор опустил ещё 3 нуля (1500 -> 1 500 000)
+    # >= 10000     -> уже полная цена (15000 -> 15 000)
+    # =========================================================
+
+    match = re.search(
+        r"\b\d+\b",
+        text,
+    )
+
+    if match:
+        value = int(match.group(0))
+
+        if value < 10_000:
+            return _in_range(value * 1_000)
+
+        return _in_range(value)
+
     return None

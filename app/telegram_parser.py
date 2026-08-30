@@ -19,14 +19,10 @@ from app.database import (
     save_message,
 )
 
-from app.notifier import (
-    send_media,
-    send_text,
-)
+from app.notifier import send_text
 
-from app.plate_ai.service import enrich_text_with_ai
-
-from app.config import ENABLE_REGION_FILTER
+from app.plate_ai.service import build_number_message
+from app.plate_ai.client import list_plates
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +53,7 @@ async def process_single_message(message, chat):
     username = getattr(chat, "username", None)
 
     source = (
-        f"@{username}"
+        f"https://t.me/{username}/{message.id}"
         if username
         else getattr(chat, "title", str(channel_id))
     )
@@ -115,32 +111,37 @@ async def process_single_message(message, chat):
 
     text = message.text or ""
 
-    text, footers = await enrich_text_with_ai(
+    plates = await list_plates(
         text,
         media_items,
     )
 
-    if ENABLE_REGION_FILTER and not footers:
+    plates = [
+        plate
+        for plate in plates
+        if plate.get("price") is not None
+    ]
+
+    if not plates:
         logger.info(
-            "Message skipped by region filter"
+            "No priced plates found: %s/%s",
+            channel_id,
+            message.id,
         )
         return
 
-    footer = "\n\n".join(footers)
+    for plate in plates:
 
-    if media_items:
-        await send_media(
-            source=source,
-            text=text,
-            media=media_items,
-            footer=footer,
+        message_text = await build_number_message(
+            plate["number"],
+            plate["price"],
+            source,
         )
-    else:
-        await send_text(
-            source=source,
-            text=text,
-            footer=footer,
-        )
+
+        if message_text is None:
+            continue
+
+        await send_text(message_text)
 
 
 async def process_album(key):
@@ -172,7 +173,7 @@ async def process_album(key):
     )
 
     source = (
-        f"@{username}"
+        f"https://t.me/{username}/{messages[0].id}"
         if username
         else getattr(
             chat,
@@ -255,33 +256,37 @@ async def process_album(key):
             (path, kind)
         )
 
-    # Проверяем номер
-    text, footers = await enrich_text_with_ai(
+    plates = await list_plates(
         text,
         media_items,
     )
 
-    if ENABLE_REGION_FILTER and not footers:
+    plates = [
+        plate
+        for plate in plates
+        if plate.get("price") is not None
+    ]
+
+    if not plates:
         logger.info(
-            "Message skipped by region filter"
+            "No priced plates found in album: %s/%s",
+            channel_id,
+            root.id,
         )
         return
 
-    footer = "\n\n".join(footers)
+    for plate in plates:
 
-    if media_items:
-        await send_media(
-            source=source,
-            text=text,
-            media=media_items,
-            footer=footer,
+        message_text = await build_number_message(
+            plate["number"],
+            plate["price"],
+            source,
         )
-    else:
-        await send_text(
-            source=source,
-            text=text,
-            footer=footer,
-        )
+
+        if message_text is None:
+            continue
+
+        await send_text(message_text)
 
 
 @client.on(events.NewMessage(chats=CHANNELS))

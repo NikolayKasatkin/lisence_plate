@@ -50,6 +50,55 @@ def normalize_number(number):
     return number
 
 
+PLATE_CANDIDATE_LETTERS = "АВЕКМНОРСТУХABEKMHOPCTYX"
+
+PLATE_CANDIDATE_RE = re.compile(
+    rf"""
+    (?<![A-ZА-Я0-9])
+    [{PLATE_CANDIDATE_LETTERS}]
+    \s*
+    \d{{3}}
+    \s*
+    [{PLATE_CANDIDATE_LETTERS}]{{2}}
+    \s*
+    \d{{2,3}}
+    (?![A-ZА-Я0-9])
+    """,
+    re.IGNORECASE | re.VERBOSE,
+)
+
+
+def find_candidate_numbers(text):
+    """
+    Дешёвый локальный regex-фильтр: находит подстроки,
+    похожие на номер, без обращения к OpenRouter.
+    """
+
+    if not text:
+        return []
+
+    clean_text = re.sub(
+        r"<[^>]+>",
+        " ",
+        text,
+    ).upper()
+
+    numbers = []
+    seen = set()
+
+    for match in PLATE_CANDIDATE_RE.findall(clean_text):
+
+        number = normalize_number(
+            re.sub(r"\s+", "", match)
+        )
+
+        if number and number not in seen:
+            seen.add(number)
+            numbers.append(number)
+
+    return numbers
+
+
 def extract_json(text):
     if not text:
         return {}

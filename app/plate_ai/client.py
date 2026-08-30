@@ -104,3 +104,83 @@ async def recognize_photos(media) -> list[dict]:
             all_numbers.append(item)
 
     return all_numbers
+
+
+async def list_plates(
+    text: str,
+    media=None,
+) -> list[dict]:
+    """
+    Единая точка входа в plate-ai: текст поста + его фото
+    -> список всех номеров с ценами.
+
+    media: [(path, file_type), ...]
+
+    Возвращает:
+        [
+            {"number": "А777АА777", "price": 1000000},
+            {"number": "В123ВС77", "price": None},
+        ]
+    """
+
+    media = media or []
+
+    photos = [
+        path
+        for path, file_type in media
+        if file_type == "photo"
+    ]
+
+    opened_files = []
+    files = []
+
+    try:
+
+        for path in photos:
+
+            file = open(path, "rb")
+
+            opened_files.append(file)
+
+            files.append(
+                (
+                    "photos",
+                    (
+                        os.path.basename(path),
+                        file,
+                        "image/jpeg",
+                    ),
+                )
+            )
+
+        async with httpx.AsyncClient(
+            timeout=180
+        ) as client:
+
+            response = await client.post(
+                f"{PLATE_AI_URL}/list-plates",
+                data={
+                    "text": text or "",
+                },
+                files=files,
+            )
+
+            response.raise_for_status()
+
+            return response.json().get(
+                "numbers",
+                [],
+            )
+
+    except Exception:
+
+        logger.exception(
+            "Plate/price listing failed"
+        )
+
+        return []
+
+    finally:
+
+        for file in opened_files:
+            file.close()
