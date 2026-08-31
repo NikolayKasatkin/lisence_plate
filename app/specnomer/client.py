@@ -175,6 +175,7 @@ class SpecnomerClient:
         self,
         number: str,
         max_pages: int = 10,
+        region2: str = "",
     ) -> list[SpecnomerListing]:
 
         number = self.normalize_number(number)
@@ -219,7 +220,7 @@ class SpecnomerClient:
                     "type": "sell",
                     "number_type": "auto",
                     "num": number,
-                    "region2": "",
+                    "region2": region2,
                     "price": "0;100000000",
                     "sort": "",
                 }
@@ -230,14 +231,31 @@ class SpecnomerClient:
                     page,
                 )
 
-                response = await client.post(
-                    SEARCH_URL,
-                    data=payload,
-                )
+                try:
 
-                response.raise_for_status()
+                    response = await client.post(
+                        SEARCH_URL,
+                        data=payload,
+                    )
 
-                data = response.json()
+                    response.raise_for_status()
+
+                    data = response.json()
+
+                except Exception:
+
+                    # Сбой одной страницы не должен терять уже
+                    # собранные — отдаём то, что успели набрать.
+                    logger.exception(
+                        "Specnomer search page failed: "
+                        "number=%s page=%s, "
+                        "возвращаю %s уже собранных результатов",
+                        number,
+                        page,
+                        len(results),
+                    )
+
+                    break
 
                 items = data.get("ok", [])
 

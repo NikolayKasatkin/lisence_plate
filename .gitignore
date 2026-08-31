@@ -36,3 +36,7 @@ logs/
 
 # Docker
 docker-compose.override.yml
+
+# Обученные модели (app/scripts/train_price_model.py,
+# app/scripts/train_similarity_weights_ridge.py)
+models/

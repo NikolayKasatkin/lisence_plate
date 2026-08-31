@@ -167,6 +167,7 @@ class PriceAggregator:
                 ),
                 "min": min(prices),
                 "max": max(prices),
+                "prices": sorted(prices),
             }
 
         except Exception:
@@ -606,6 +607,7 @@ class PriceAggregator:
 
                 "min": min(prices),
                 "max": max(prices),
+                "prices": sorted(prices),
             }
 
         except Exception:

@@ -13,6 +13,7 @@ app = FastAPI(
 
 class SearchRequest(BaseModel):
     number: str
+    region2: str = ""
 
 
 class BrowseRequest(BaseModel):
@@ -55,6 +56,7 @@ async def search(request: SearchRequest):
         results = await client.search(
             number,
             max_pages=10,
+            region2=request.region2,
         )
 
         if results:
@@ -102,6 +104,9 @@ async def browse_new(request: BrowseRequest):
             region2=request.region2,
             page=request.page,
         )
+
+        if results:
+            repository.save_results(results)
 
         return {
             "count": len(results),

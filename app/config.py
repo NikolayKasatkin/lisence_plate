@@ -73,6 +73,16 @@ ENABLE_SERIES_MEDIAN = (
     ).lower() == "true"
 )
 
+# Объявления дешевле этой цены не показываются боту вообще —
+# отсекает опечатки/шуточные объявления по несколько рублей
+# (см. min: 1 / min: 320 в similarity-сервисе).
+MIN_POST_PRICE = int(
+    os.getenv(
+        "MIN_POST_PRICE",
+        "98000",
+    )
+)
+
 DIGIT_RATIO = float(
     os.getenv(
         "DIGIT_RATIO",

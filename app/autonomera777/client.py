@@ -108,14 +108,29 @@ class Autonomera777Client:
                     "start": str(page * PAGE_SIZE),
                 }
 
-                response = await client.get(
-                    SEARCH_URL,
-                    params=params,
-                )
+                try:
 
-                response.raise_for_status()
+                    response = await client.get(
+                        SEARCH_URL,
+                        params=params,
+                    )
 
-                page_html = response.text
+                    response.raise_for_status()
+
+                    page_html = response.text
+
+                except Exception:
+
+                    # Сбой одной страницы не должен терять уже
+                    # собранные — отдаём то, что успели набрать.
+                    logger.exception(
+                        "Autonomera777 page failed: page=%s, "
+                        "возвращаю %s уже собранных страниц",
+                        page,
+                        len(html_parts),
+                    )
+
+                    break
 
                 html_parts.append(page_html)
 

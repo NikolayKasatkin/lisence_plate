@@ -58,6 +58,11 @@ services:
     command: python -m app.specnomer_monitor
     env_file:
       - .env
+    volumes:
+      # Ансамбль-оценка в build_number_message (app/plate_ai/service.py)
+      # читает обученные модели (см. app/similarity/ensemble.py) —
+      # тот же volume, что у similarity.
+      - ./models:/app/models
     depends_on:
       postgres:
         condition: service_healthy
@@ -83,6 +88,8 @@ services:
     command: python -m app.autonomera777_monitor
     env_file:
       - .env
+    volumes:
+      - ./models:/app/models
     depends_on:
       postgres:
         condition: service_healthy
@@ -111,6 +118,7 @@ services:
     volumes:
       - ./storage/files:/app/storage/files
       - ./session:/app/session
+      - ./models:/app/models
 
     restart: unless-stopped
 
@@ -122,6 +130,23 @@ services:
       - .env
     ports:
       - "8003:8003"
+    restart: unless-stopped
+
+  similarity:
+    build: .
+    container_name: similarity
+    command: uvicorn app.similarity.api:app --host 0.0.0.0 --port 8004
+    env_file:
+      - .env
+    ports:
+      - "8004:8004"
+    volumes:
+      # Обученные модели (price_model.joblib, similarity_weights_ridge.json —
+      # см. app/scripts/train_price_model.py и
+      # app/scripts/train_similarity_weights_ridge.py) должны
+      # переживать docker compose down/пересборку: обучение занимает
+      # ~15-20 минут сбора данных.
+      - ./models:/app/models
     restart: unless-stopped
 
 

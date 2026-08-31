@@ -2,13 +2,21 @@ import logging
 
 from app.pricing.aggregator import aggregator
 
-from app.config import ENABLE_REGION_FILTER
+from app.config import ENABLE_REGION_FILTER, MIN_POST_PRICE
 
 from app.pricing.region_groups import (
     is_supported_region,
 )
 
+from app.similarity.ensemble import ensemble_estimate_and_percentile
+
 from app.valuation.undervalued_detector import is_undervalued
+
+# Комбинация "по одной метрике переплата, по другой ровно рынок,
+# нигде не дешевле" — сигнал слишком слабый, чтобы стоило показывать
+# (is_undervalued пропускает это, если ratio по другой метрике всё
+# же >= порога — см. app/valuation/undervalued_detector.py).
+_MIXED_SIGNAL_ICONS = {"🔴", "⚪"}
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +111,16 @@ async def build_number_message(
 
         return None
 
+    if price <= MIN_POST_PRICE:
+
+        logger.info(
+            "Skip low price: %s, price=%s",
+            number,
+            price,
+        )
+
+        return None
+
     header = (
         f"🚘 {number}\n"
         f"💰 {format_price(price)}\n"
@@ -151,6 +169,24 @@ async def build_number_message(
 
             return None
 
+        digit_icon = (valuation.get("digit") or {}).get("icon")
+        letter_icon = (valuation.get("letter") or {}).get("icon")
+
+        if (
+            digit_icon
+            and letter_icon
+            and {digit_icon, letter_icon} == _MIXED_SIGNAL_ICONS
+        ):
+
+            logger.info(
+                "Filtered number %s: mixed red/white signal (digit=%s, letter=%s)",
+                number,
+                digit_icon,
+                letter_icon,
+            )
+
+            return None
+
         parts = [
             header,
             format_offers(number, result.offers),
@@ -182,6 +218,39 @@ async def build_number_message(
                     stats=letter_stats,
                     valuation=valuation.get("letter"),
                 )
+            )
+
+        # Отдельный try/except: сбой поиска похожих (сеть/OLS/Ridge/
+        # бустинг) не должен убивать всё сообщение — просто не будет
+        # этого блока (см. внешний except ниже, который иначе съел бы
+        # уже готовый message целиком).
+        try:
+
+            ensemble = await ensemble_estimate_and_percentile(
+                number,
+                price,
+                digit_stats=stats,
+                letter_stats=letter_stats,
+            )
+
+            if ensemble["ensemble_price"] is not None:
+
+                ensemble_lines = [
+                    f"Рыночная цена: {format_price(ensemble['ensemble_price'])}"
+                ]
+
+                if ensemble["percentile"] is not None:
+                    ensemble_lines.append(
+                        f"Дешевле {ensemble['percentile']}% номеров"
+                    )
+
+                stats_parts.append("\n".join(ensemble_lines))
+
+        except Exception:
+
+            logger.exception(
+                "Ensemble estimate failed: %s",
+                number,
             )
 
         message = "\n\n".join(parts)

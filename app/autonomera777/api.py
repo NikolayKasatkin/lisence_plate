@@ -12,6 +12,7 @@ from app.autonomera777.repository import (
     get_or_create_search,
     init_db,
     save_offers,
+    save_price_history,
 )
 from app.autonomera777.schemas import (
     Offer,
@@ -97,6 +98,8 @@ async def search(
             offers,
         )
 
+        save_price_history(offers, city=request.city)
+
         result = [
             Offer(**offer)
             for offer in offers
@@ -145,6 +148,8 @@ async def search_digits(
         html
     )
 
+    save_price_history(offers, city=request.city)
+
     return {
         "digits": digits,
         "count": len(offers),
@@ -164,6 +169,8 @@ async def search_letters(
     offers = parse_response(
         html
     )
+
+    save_price_history(offers, city=request.city)
 
     return {
         "letters": request.letters,
@@ -194,6 +201,8 @@ async def browse_new(
         offers = parse_response(
             html
         )
+
+        save_price_history(offers, city=request.city)
 
         result = [
             Offer(**offer)

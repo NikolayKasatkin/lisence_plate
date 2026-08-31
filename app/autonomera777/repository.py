@@ -46,6 +46,42 @@ CREATE TABLE IF NOT EXISTS autonomera777_offers (
 """
 
 
+# В отличие от autonomera777_offers (перезаписывается на каждый
+# повторный /search в тот же день — кэш последнего результата, не
+# история), эта таблица только дополняется: каждый вызов /browse-new,
+# /search-digits, /search-letters добавляет снимок текущих
+# предложений с одним общим observed_dttm на партию — для анализа
+# изменения цены номера со временем.
+CREATE_PRICE_HISTORY_TABLE = """
+CREATE TABLE IF NOT EXISTS autonomera777_price_history (
+    id BIGSERIAL PRIMARY KEY,
+
+    number VARCHAR(30) NOT NULL,
+
+    price NUMERIC(15, 2),
+
+    city VARCHAR(10),
+
+    advert_date DATE,
+
+    seller VARCHAR(255),
+
+    source_url TEXT,
+
+    observed_dttm TIMESTAMP NOT NULL
+        DEFAULT NOW()
+);
+"""
+
+CREATE_PRICE_HISTORY_INDEXES = """
+CREATE INDEX IF NOT EXISTS idx_autonomera777_price_history_number
+    ON autonomera777_price_history (number);
+
+CREATE INDEX IF NOT EXISTS idx_autonomera777_price_history_observed
+    ON autonomera777_price_history (observed_dttm);
+"""
+
+
 def init_db():
 
     with psycopg.connect(
@@ -60,6 +96,14 @@ def init_db():
 
             cur.execute(
                 CREATE_OFFERS_TABLE
+            )
+
+            cur.execute(
+                CREATE_PRICE_HISTORY_TABLE
+            )
+
+            cur.execute(
+                CREATE_PRICE_HISTORY_INDEXES
             )
 
         conn.commit()
@@ -166,6 +210,71 @@ def save_offers(
                         offer["number"],
                         offer["price"],
                         advert_date,
+                        offer.get("seller"),
+                        offer.get("url"),
+                    ),
+                )
+
+        conn.commit()
+
+
+def _parse_advert_date(date_str: str | None):
+
+    if not date_str:
+        return None
+
+    try:
+        day, month, year = date_str.split(".")
+        return date(int(year), int(month), int(day))
+    except (ValueError, TypeError):
+        return None
+
+
+def save_price_history(
+    offers: list[dict],
+    city: str | None = None,
+):
+    """
+    В отличие от save_offers (перезаписывает результат последнего
+    поиска за день — кэш), просто ДОБАВЛЯЕТ снимок текущих
+    предложений в autonomera777_price_history — используется
+    /browse-new, /search-digits, /search-letters (монитор новых
+    объявлений + сбор данных для similarity/обучения весов), чтобы
+    не терять данные о рынке и иметь возможность анализировать
+    изменение цены номера со временем.
+    """
+
+    if not offers:
+        return
+
+    with psycopg.connect(DATABASE_URL) as conn:
+
+        with conn.cursor() as cur:
+
+            for offer in offers:
+
+                number = offer.get("number")
+
+                if not number:
+                    continue
+
+                cur.execute(
+                    """
+                    INSERT INTO autonomera777_price_history (
+                        number,
+                        price,
+                        city,
+                        advert_date,
+                        seller,
+                        source_url
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        number,
+                        offer.get("price"),
+                        city,
+                        _parse_advert_date(offer.get("date")),
                         offer.get("seller"),
                         offer.get("url"),
                     ),
