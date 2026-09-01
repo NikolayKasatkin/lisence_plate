@@ -9,8 +9,10 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
 
-    ports:
-      - "5432:5432"
+    # Не публикуем 5432 наружу — контейнерам достаточно внутренней
+    # docker-сети, публичный порт только даёт интернету брутфорсить
+    # логин. Для локального дебага использовать SSH-туннель по
+    # требованию: ssh -L 5432:localhost:5432 user@host.
 
     volumes:
       - postgres_data:/var/lib/postgresql/data
