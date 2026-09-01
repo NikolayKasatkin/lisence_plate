@@ -1,5 +1,7 @@
 import asyncio
 import logging
+import shutil
+import tempfile
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -10,13 +12,9 @@ from app.config import (
     VK_GROUPS,
     VK_POLL_INTERVAL,
     VK_TOKEN,
-    FILES_DIR,
 )
 
-from app.database import (
-    save_file,
-    save_message,
-)
+from app.database import save_message
 
 from app.notifier import send_text
 
@@ -92,17 +90,11 @@ class VKParser:
         group_id: int,
         post_id: int,
     ):
-        directory = (
-            Path(FILES_DIR)
-            / "vk"
-            / str(group_id)
-            / str(post_id)
-        )
-
-        directory.mkdir(
-            parents=True,
-            exist_ok=True,
-        )
+        # Фото нужно только на время распознавания номера/цены
+        # (list_plates отправляет его в plate-ai) — постоянно не
+        # храним, во временную папку, вызывающий код удаляет её
+        # сразу после (см. process_post).
+        directory = Path(tempfile.mkdtemp(prefix="vk_photo_"))
 
         result = []
 
@@ -221,26 +213,22 @@ class VKParser:
 
             media = []
 
-        for order, (path, file_type) in enumerate(
-            media,
-            start=1,
-        ):
-            save_file(
-                db_id,
-                path.replace("/app", ""),
-                file_type,
-                order,
-            )
-
         # ---------------------------------------------------------
         # Распознавание ВСЕХ номеров и цен
         # из текста + фотографий
         # ---------------------------------------------------------
 
-        plates = await list_plates(
-            text,
-            media,
-        )
+        try:
+            plates = await list_plates(
+                text,
+                media,
+            )
+        finally:
+            if media:
+                shutil.rmtree(
+                    Path(media[0][0]).parent,
+                    ignore_errors=True,
+                )
 
         plates = [
             plate

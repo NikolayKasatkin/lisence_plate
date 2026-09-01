@@ -1,5 +1,7 @@
 import asyncio
 import logging
+import shutil
+import tempfile
 from pathlib import Path
 import html
 import re
@@ -75,46 +77,71 @@ async def process_single_message(message, chat):
         return
 
     media_items = []
+    temp_dir = None
 
     if message.media:
-        directory = (
-            Path(FILES_DIR)
-            / "telegram"
-            / str(channel_id)
-            / str(message.id)
-        )
+        kind = media_type(message)
 
-        directory.mkdir(
-            parents=True,
-            exist_ok=True,
-        )
+        if kind == "photo":
 
-        path = await client.download_media(
-            message,
-            file=str(directory),
-        )
+            # Фото нужно только на время распознавания номера/цены
+            # (list_plates отправляет его в plate-ai) — постоянно не
+            # храним, во временную папку и удаляем сразу после.
+            temp_dir = tempfile.mkdtemp(prefix="plate_photo_")
 
-        if path:
-            kind = media_type(message)
-            link = local_link(path)
-
-            save_file(
-                parent_id,
-                link,
-                kind,
-                1,
+            path = await client.download_media(
+                message,
+                file=temp_dir,
             )
 
-            media_items.append(
-                (path, kind)
+            if path:
+                media_items.append(
+                    (path, kind)
+                )
+
+        else:
+
+            directory = (
+                Path(FILES_DIR)
+                / "telegram"
+                / str(channel_id)
+                / str(message.id)
             )
+
+            directory.mkdir(
+                parents=True,
+                exist_ok=True,
+            )
+
+            path = await client.download_media(
+                message,
+                file=str(directory),
+            )
+
+            if path:
+                link = local_link(path)
+
+                save_file(
+                    parent_id,
+                    link,
+                    kind,
+                    1,
+                )
+
+                media_items.append(
+                    (path, kind)
+                )
 
     text = message.text or ""
 
-    plates = await list_plates(
-        text,
-        media_items,
-    )
+    try:
+        plates = await list_plates(
+            text,
+            media_items,
+        )
+    finally:
+        if temp_dir:
+            shutil.rmtree(temp_dir, ignore_errors=True)
 
     plates = [
         plate
@@ -226,6 +253,7 @@ async def process_album(key):
     )
 
     media_items = []
+    temp_dir = None
 
     for order, message in enumerate(
         messages,
@@ -234,32 +262,58 @@ async def process_album(key):
         if not message.media:
             continue
 
-        path = await client.download_media(
-            message,
-            file=str(directory / str(order)),
-        )
-
-        if not path:
-            continue
-
         kind = media_type(message)
-        link = local_link(path)
 
-        save_file(
-            parent_id,
-            link,
-            kind,
-            order,
+        if kind == "photo":
+
+            # См. process_single_message: фото не храним постоянно,
+            # только на время распознавания.
+            if temp_dir is None:
+                temp_dir = tempfile.mkdtemp(prefix="plate_photo_")
+
+            path = await client.download_media(
+                message,
+                file=str(Path(temp_dir) / str(order)),
+            )
+
+            if not path:
+                continue
+
+            media_items.append(
+                (path, kind)
+            )
+
+        else:
+
+            path = await client.download_media(
+                message,
+                file=str(directory / str(order)),
+            )
+
+            if not path:
+                continue
+
+            link = local_link(path)
+
+            save_file(
+                parent_id,
+                link,
+                kind,
+                order,
+            )
+
+            media_items.append(
+                (path, kind)
+            )
+
+    try:
+        plates = await list_plates(
+            text,
+            media_items,
         )
-
-        media_items.append(
-            (path, kind)
-        )
-
-    plates = await list_plates(
-        text,
-        media_items,
-    )
+    finally:
+        if temp_dir:
+            shutil.rmtree(temp_dir, ignore_errors=True)
 
     plates = [
         plate
