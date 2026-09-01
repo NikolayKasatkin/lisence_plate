@@ -74,8 +74,8 @@ services:
     build: .
     container_name: autonomera777
     command: uvicorn app.autonomera777.api:app --host 0.0.0.0 --port 8002
-    ports:
-      - "8002:8002"
+    # Порт не публикуем — используется только другими контейнерами
+    # через внутреннюю docker-сеть (AUTONOMERA777_API_URL=http://autonomera777:8002).
     env_file:
       - .env
     depends_on:
@@ -114,8 +114,8 @@ services:
       autonomera777:
         condition: service_started
 
-    ports:
-      - "8001:8001"
+    # Порт не публикуем — app/main.py вообще не поднимает HTTP-сервер
+    # (только Telegram/VK polling), публикация ничего не обслуживала.
 
     volumes:
       - ./storage/files:/app/storage/files
@@ -130,8 +130,8 @@ services:
     command: uvicorn app.plate_ai.api:app --host 0.0.0.0 --port 8003
     env_file:
       - .env
-    ports:
-      - "8003:8003"
+    # Порт не публикуем — используется только внутри docker-сети
+    # (PLATE_AI_URL=http://plate-ai:8003).
     restart: unless-stopped
 
   similarity:
@@ -140,8 +140,10 @@ services:
     command: uvicorn app.similarity.api:app --host 0.0.0.0 --port 8004
     env_file:
       - .env
-    ports:
-      - "8004:8004"
+    # Порт не публикуем — ничего не вызывает similarity по HTTP в
+    # проде (боевой код импортирует app.similarity.ensemble напрямую
+    # в Python), только ручное curl-тестирование через SSH-туннель
+    # при необходимости.
     volumes:
       # Обученные модели (price_model.joblib, similarity_weights_ridge.json —
       # см. app/scripts/train_price_model.py и
