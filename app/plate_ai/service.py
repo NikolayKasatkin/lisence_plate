@@ -5,6 +5,7 @@ from app.pricing.aggregator import aggregator
 from app.config import ENABLE_REGION_FILTER, MIN_POST_PRICE
 
 from app.pricing.region_groups import (
+    is_allowed_region,
     is_supported_region,
 )
 
@@ -106,6 +107,15 @@ async def build_number_message(
 
         logger.info(
             "Skip unsupported region: %s",
+            number,
+        )
+
+        return None
+
+    if not is_allowed_region(number):
+
+        logger.info(
+            "Skip region not in ALLOWED_REGIONS: %s",
             number,
         )
 

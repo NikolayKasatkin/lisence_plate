@@ -1,5 +1,6 @@
 import re
 
+from app.config import ALLOWED_REGIONS
 from app.pricing.schemas import PriceOffer
 
 REGION_GROUPS = {
@@ -113,6 +114,18 @@ def filter_offers_by_source_region(
 
 def is_supported_region(number: str) -> bool:
     return get_region_group(number) is not None
+
+
+def is_allowed_region(number: str) -> bool:
+    """
+    Уже более узкий фильтр, чем is_supported_region — конкретный
+    список кодов (ALLOWED_REGIONS в .env), которые реально стоит
+    слать в бота, а не просто "любой код из группы Москва/область".
+    """
+
+    region = get_region(number)
+
+    return region is not None and region in ALLOWED_REGIONS
 
 def get_series(number: str) -> str:
     """

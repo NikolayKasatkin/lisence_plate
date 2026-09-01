@@ -51,6 +51,19 @@ ENABLE_REGION_FILTER = (
     == "true"
 )
 
+# Конкретные коды регионов, объявления по которым отправляются в
+# бота — более узкий список, чем REGION_GROUPS (app/pricing/
+# region_groups.py, тот используется для поиска рыночных аналогов,
+# а не для решения "слать ли уведомление").
+ALLOWED_REGIONS = {
+    x.strip()
+    for x in os.getenv(
+        "ALLOWED_REGIONS",
+        "77,97,99,177,197,199,777,50,90,150,190,750,790",
+    ).split(",")
+    if x.strip()
+}
+
 ENABLE_DIGIT_MEDIAN = (
     os.getenv(
         "ENABLE_DIGIT_MEDIAN",
