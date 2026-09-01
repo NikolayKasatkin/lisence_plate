@@ -10,7 +10,7 @@ from app.pricing.region_groups import (
 
 from app.similarity.ensemble import ensemble_estimate_and_percentile
 
-from app.valuation.undervalued_detector import is_undervalued
+from app.valuation.undervalued_detector import is_undervalued, price_valuation_icon
 
 # Комбинация "по одной метрике переплата, по другой ровно рынок,
 # нигде не дешевле" — сигнал слишком слабый, чтобы стоило показывать
@@ -235,8 +235,13 @@ async def build_number_message(
 
             if ensemble["ensemble_price"] is not None:
 
+                market_valuation = price_valuation_icon(
+                    price, ensemble["ensemble_price"]
+                )
+
                 ensemble_lines = [
-                    f"Рыночная цена: {format_price(ensemble['ensemble_price'])}"
+                    f"Рынок: {format_price(ensemble['ensemble_price'])}"
+                    f"   {market_valuation['icon']} {market_valuation['diff']}%"
                 ]
 
                 if ensemble["percentile"] is not None:

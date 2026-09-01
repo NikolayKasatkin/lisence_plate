@@ -4,6 +4,32 @@ from app.config import (
 )
 
 
+def price_valuation_icon(post_price: float, market_price: float) -> dict:
+    """
+    Общая логика "🟢/🔴/⚪ + % отклонения от рынка" — используется
+    и в is_undervalued (по digit/letter медианам), и в
+    app/plate_ai/service.py (по ensemble_price).
+    """
+
+    diff = (
+        (post_price - market_price)
+        / market_price
+    ) * 100
+
+    if abs(diff) < 5:
+        icon = "⚪"
+    elif diff < 0:
+        icon = "🟢"
+    else:
+        icon = "🔴"
+
+    return {
+        "icon": icon,
+        "diff": int(abs(diff)),
+        "raw_diff": diff,
+    }
+
+
 def is_undervalued(
     post_price: int,
     digit_stats: dict | None,
@@ -21,17 +47,7 @@ def is_undervalued(
 
         market_price = digit_stats["median"]
 
-        diff = (
-            (post_price - market_price)
-            / market_price
-        ) * 100
-
-        if abs(diff) < 5:
-            icon = "⚪"
-        elif diff < 0:
-            icon = "🟢"
-        else:
-            icon = "🔴"
+        valuation = price_valuation_icon(post_price, market_price)
 
         ratio = (
             market_price / post_price
@@ -40,27 +56,13 @@ def is_undervalued(
         if ratio >= DIGIT_RATIO:
             is_good = True
 
-        result["digit"] = {
-            "icon": icon,
-            "diff": int(abs(diff)),
-            "raw_diff": diff,
-        }
+        result["digit"] = valuation
 
     if letter_stats:
 
         market_price = letter_stats["median"]
 
-        diff = (
-            (post_price - market_price)
-            / market_price
-        ) * 100
-
-        if abs(diff) < 5:
-            icon = "⚪"
-        elif diff < 0:
-            icon = "🟢"
-        else:
-            icon = "🔴"
+        valuation = price_valuation_icon(post_price, market_price)
 
         ratio = (
             market_price / post_price
@@ -69,11 +71,7 @@ def is_undervalued(
         if ratio >= LETTER_RATIO:
             is_good = True
 
-        result["letter"] = {
-            "icon": icon,
-            "diff": int(abs(diff)),
-            "raw_diff": diff,
-        }
+        result["letter"] = valuation
 
     return (
         is_good,
