@@ -36,19 +36,3 @@ def save_message(source_type, channel_id, channel_username, message_id, message_
             row = cur.fetchone()
         conn.commit()
     return row[0] if row else None
-
-
-def save_file(parent_message_id, file_link, file_type, file_order):
-    query = """
-        INSERT INTO files (
-            message_id,
-            file_link,
-            file_type,
-            file_order
-        )
-        VALUES (%s, %s, %s, %s);
-    """
-    with psycopg.connect(DATABASE_URL) as conn:
-        with conn.cursor() as cur:
-            cur.execute(query, (parent_message_id, file_link, file_type, file_order))
-        conn.commit()

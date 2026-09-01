@@ -13,13 +13,9 @@ from app.config import (
     API_ID,
     ALBUM_WAIT_SECONDS,
     CHANNELS,
-    FILES_DIR,
 )
 
-from app.database import (
-    save_file,
-    save_message,
-)
+from app.database import save_message
 
 from app.notifier import send_text
 
@@ -43,11 +39,6 @@ def media_type(message):
     if message.audio:
         return "audio"
     return "file"
-
-
-def local_link(path):
-    relative = Path(path).relative_to(Path("/app"))
-    return "/" + str(relative).replace("\\", "/")
 
 
 async def process_single_message(message, chat):
@@ -79,58 +70,25 @@ async def process_single_message(message, chat):
     media_items = []
     temp_dir = None
 
-    if message.media:
-        kind = media_type(message)
+    # Скачиваем и распознаём только фото (единственное, что участвует
+    # в list_plates) — видео/документы/аудио не нужны вообще, не
+    # скачиваем их.
+    if message.media and media_type(message) == "photo":
 
-        if kind == "photo":
+        # Фото нужно только на время распознавания номера/цены
+        # (list_plates отправляет его в plate-ai) — постоянно не
+        # храним, во временную папку и удаляем сразу после.
+        temp_dir = tempfile.mkdtemp(prefix="plate_photo_")
 
-            # Фото нужно только на время распознавания номера/цены
-            # (list_plates отправляет его в plate-ai) — постоянно не
-            # храним, во временную папку и удаляем сразу после.
-            temp_dir = tempfile.mkdtemp(prefix="plate_photo_")
+        path = await client.download_media(
+            message,
+            file=temp_dir,
+        )
 
-            path = await client.download_media(
-                message,
-                file=temp_dir,
+        if path:
+            media_items.append(
+                (path, "photo")
             )
-
-            if path:
-                media_items.append(
-                    (path, kind)
-                )
-
-        else:
-
-            directory = (
-                Path(FILES_DIR)
-                / "telegram"
-                / str(channel_id)
-                / str(message.id)
-            )
-
-            directory.mkdir(
-                parents=True,
-                exist_ok=True,
-            )
-
-            path = await client.download_media(
-                message,
-                file=str(directory),
-            )
-
-            if path:
-                link = local_link(path)
-
-                save_file(
-                    parent_id,
-                    link,
-                    kind,
-                    1,
-                )
-
-                media_items.append(
-                    (path, kind)
-                )
 
     text = message.text or ""
 
@@ -240,18 +198,6 @@ async def process_album(key):
         )
         return
 
-    directory = (
-        Path(FILES_DIR)
-        / "telegram"
-        / str(channel_id)
-        / str(root.id)
-    )
-
-    directory.mkdir(
-        parents=True,
-        exist_ok=True,
-    )
-
     media_items = []
     temp_dir = None
 
@@ -259,52 +205,24 @@ async def process_album(key):
         messages,
         start=1,
     ):
-        if not message.media:
+        # Скачиваем и распознаём только фото — см. process_single_message.
+        if not message.media or media_type(message) != "photo":
             continue
 
-        kind = media_type(message)
+        if temp_dir is None:
+            temp_dir = tempfile.mkdtemp(prefix="plate_photo_")
 
-        if kind == "photo":
+        path = await client.download_media(
+            message,
+            file=str(Path(temp_dir) / str(order)),
+        )
 
-            # См. process_single_message: фото не храним постоянно,
-            # только на время распознавания.
-            if temp_dir is None:
-                temp_dir = tempfile.mkdtemp(prefix="plate_photo_")
+        if not path:
+            continue
 
-            path = await client.download_media(
-                message,
-                file=str(Path(temp_dir) / str(order)),
-            )
-
-            if not path:
-                continue
-
-            media_items.append(
-                (path, kind)
-            )
-
-        else:
-
-            path = await client.download_media(
-                message,
-                file=str(directory / str(order)),
-            )
-
-            if not path:
-                continue
-
-            link = local_link(path)
-
-            save_file(
-                parent_id,
-                link,
-                kind,
-                order,
-            )
-
-            media_items.append(
-                (path, kind)
-            )
+        media_items.append(
+            (path, "photo")
+        )
 
     try:
         plates = await list_plates(
