@@ -245,8 +245,18 @@ async def build_number_message(
                 ]
 
                 if ensemble["percentile"] is not None:
+
+                    percentile = ensemble["percentile"]
+
+                    if percentile > 50:
+                        percentile_icon = "🟢"
+                    elif percentile < 50:
+                        percentile_icon = "🔴"
+                    else:
+                        percentile_icon = "⚪"
+
                     ensemble_lines.append(
-                        f"Дешевле {ensemble['percentile']}% номеров"
+                        f"Дешевле {percentile}% номеров   {percentile_icon}"
                     )
 
                 stats_parts.append("\n".join(ensemble_lines))
