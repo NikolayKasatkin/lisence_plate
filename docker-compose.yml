@@ -173,12 +173,11 @@ services:
       - ./backups:/backups
       - ./backup.sh:/backup/backup.sh:ro
 
-    command:
-      [
-        "/bin/sh",
-        "-c",
-        "chmod +x /backup/backup.sh && /backup/backup.sh"
-      ]
+    # "sh script.sh" не требует +x на самом файле (в отличие от
+    # "./script.sh") — раньше тут был "chmod +x ... && ...", но
+    # файл смонтирован :ro, chmod падал, контейнер вечно
+    # рестартовал и бэкапы не делались вообще.
+    command: ["/bin/sh", "/backup/backup.sh"]
 
     restart: unless-stopped
 
