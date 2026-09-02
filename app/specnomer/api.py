@@ -21,6 +21,10 @@ class BrowseRequest(BaseModel):
     page: int = 0
 
 
+class BrowseCachedRequest(BaseModel):
+    limit: int = 240
+
+
 client = SpecnomerClient(
     timeout=30,
     request_delay=0.5,
@@ -80,6 +84,36 @@ async def search(request: SearchRequest):
                 }
                 for item in results
             ],
+        }
+
+    except Exception as e:
+
+        raise HTTPException(
+            status_code=500,
+            detail=str(e),
+        )
+
+
+@app.post("/browse-cached")
+async def browse_cached(request: BrowseCachedRequest):
+    """
+    То же самое по смыслу, что /browse-new (широкая выборка
+    Москва/область для similarity), но БЕЗ похода на сайт — читает
+    последнюю известную цену на номер из уже накопленной истории
+    (specnomer.price_history), которую и так постоянно пополняют
+    монитор новых объявлений и любые другие запросы к этому сервису.
+    Используется app/similarity/client.py вместо постраничного
+    /browse-new, чтобы не грузить specnomer.org повторно одним и тем
+    же трафиком.
+    """
+
+    try:
+
+        results = repository.get_broad_sample(limit=request.limit)
+
+        return {
+            "count": len(results),
+            "results": results,
         }
 
     except Exception as e:

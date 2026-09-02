@@ -82,10 +82,15 @@ DIGIT_ORDER_00X = [d for d in DIGIT_ORDER_NONZERO if d not in ("1", "7")]
 # Точный поиск по цифрам/буквам сам по себе даёт мало кандидатов
 # для "обычных" (без спецпаттерна) номеров — тогда region_match/
 # region_len_match не с чем сравнивать. Поэтому дополнительно
-# тянем широкую выборку по региону (Москва+область), как это
-# уже делают мониторы новых объявлений.
-BROAD_REGION_PAGES = int(
-    os.getenv("SIMILARITY_BROAD_REGION_PAGES", "8")
+# тянем широкую выборку по региону (Москва+область) — не живым
+# постраничным /browse-new (раньше это было
+# SIMILARITY_BROAD_REGION_PAGES страниц ЖИВЫХ запросов К САЙТУ на
+# каждый вызов), а из уже накопленной в БД истории specnomer
+# (specnomer.price_history, см. /browse-cached в
+# app/specnomer/api.py) — её и так постоянно пополняют монитор и
+# любой другой трафик через specnomer. Один запрос вместо восьми.
+BROAD_REGION_LIMIT = int(
+    os.getenv("SIMILARITY_BROAD_REGION_LIMIT", "240")
 )
 
 
@@ -168,22 +173,21 @@ async def fetch_autonomera_letters(
     return offers
 
 
-async def fetch_specnomer_broad_page(
+async def fetch_specnomer_broad_cached(
     client: httpx.AsyncClient,
-    page: int,
 ) -> list[dict]:
 
     try:
         response = await client.post(
-            f"{SPECNOMER_API_URL}/browse-new",
-            json={"region2": SPECNOMER_REGION2, "page": page},
+            f"{SPECNOMER_API_URL}/browse-cached",
+            json={"limit": BROAD_REGION_LIMIT},
         )
         response.raise_for_status()
 
         return response.json().get("results", [])
 
     except Exception:
-        logger.exception("Specnomer broad fetch failed: page=%s", page)
+        logger.exception("Specnomer broad (cached) fetch failed")
         return []
 
 
@@ -318,10 +322,8 @@ async def fetch_candidates(source: dict) -> list[dict]:
             fetch_autonomera_digits(client, source["digits"]),
             fetch_autonomera_letters(client, letters),
             fetch_autonomera_broad(client),
+            fetch_specnomer_broad_cached(client),
         ]
-
-        for page in range(BROAD_REGION_PAGES):
-            tasks.append(fetch_specnomer_broad_page(client, page))
 
         for digits in family_digit_values(source):
             tasks.append(fetch_specnomer(client, f"*{digits}**"))

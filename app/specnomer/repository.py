@@ -96,7 +96,8 @@ class SpecnomerRepository:
                     if not item.external_id:
                         continue
 
-                    # 1. Сохраняем объявление
+                    # 1. Сохраняем объявление (+ текущую цену — нужна
+                    # для get_broad_sample(), без похода в price_history)
                     cur.execute(
                         """
                         INSERT INTO specnomer.listing (
@@ -107,12 +108,13 @@ class SpecnomerRepository:
                             seller_nick,
                             source,
                             source_url,
+                            price,
                             first_seen_dttm,
                             last_seen_dttm
                         )
                         VALUES (
                             %s, %s, %s, %s, %s,
-                            %s, %s, %s, %s
+                            %s, %s, %s, %s, %s
                         )
                         ON CONFLICT (external_id)
                         DO UPDATE SET
@@ -122,6 +124,7 @@ class SpecnomerRepository:
                             seller_nick = EXCLUDED.seller_nick,
                             source = EXCLUDED.source,
                             source_url = EXCLUDED.source_url,
+                            price = EXCLUDED.price,
                             last_seen_dttm = EXCLUDED.last_seen_dttm
                         """,
                         (
@@ -132,6 +135,7 @@ class SpecnomerRepository:
                             item.seller_nick,
                             item.source,
                             item.source_url,
+                            item.price,
                             dataflow_dttm,
                             dataflow_dttm,
                         ),
@@ -173,3 +177,44 @@ class SpecnomerRepository:
                         )
 
             conn.commit()
+
+    def get_broad_sample(self, limit: int = 240) -> list[dict]:
+        """
+        Широкая выборка Москва/область из specnomer.listing (одна
+        строка на объявление, не на снимок цены — на порядок меньше
+        price_history и не растёт с каждым запросом) — последняя
+        известная цена, самые недавно замеченные первыми. Не ходит
+        на сайт вообще: используется вместо повторного постраничного
+        /browse-new (см. app/similarity/client.py) — ту же by-region
+        выборку и так постоянно пополняет монитор (раз в 30 минут) и
+        любой другой трафик через specnomer.
+        """
+
+        query = """
+            SELECT number, price, region, external_id, source, source_url
+            FROM specnomer.listing
+            WHERE region IN ('Москва', 'Московская область')
+              AND price IS NOT NULL
+            ORDER BY last_seen_dttm DESC
+            LIMIT %s
+        """
+
+        with psycopg.connect(self.database_url) as conn:
+
+            with conn.cursor() as cur:
+
+                cur.execute(query, (limit,))
+
+                rows = cur.fetchall()
+
+        return [
+            {
+                "number": row[0],
+                "price": row[1],
+                "region": row[2],
+                "external_id": row[3],
+                "source": row[4],
+                "source_url": row[5],
+            }
+            for row in rows
+        ]

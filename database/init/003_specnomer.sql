@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS specnomer.listing (
 
     source_url TEXT,
 
+    price NUMERIC(15, 2),
+
     first_seen_dttm TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
     last_seen_dttm TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -33,6 +35,15 @@ CREATE INDEX IF NOT EXISTS idx_specnomer_listing_number
 
 CREATE INDEX IF NOT EXISTS idx_specnomer_listing_last_seen
     ON specnomer.listing (last_seen_dttm);
+
+
+-- Под SpecnomerRepository.get_broad_sample() (/browse-cached) —
+-- широкая выборка по региону, самые недавно замеченные первыми.
+-- one row per listing (в отличие от price_history, где строка на
+-- каждый снимок цены) — таблица маленькая, но индекс не помешает
+-- по мере роста.
+CREATE INDEX IF NOT EXISTS idx_specnomer_listing_region_last_seen
+    ON specnomer.listing (region, last_seen_dttm DESC);
 
 
 CREATE TABLE IF NOT EXISTS specnomer.price_history (
