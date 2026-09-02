@@ -82,6 +82,39 @@ CREATE INDEX IF NOT EXISTS idx_autonomera777_price_history_observed
 """
 
 
+# В отличие от autonomera777_price_history (строка на каждый снимок
+# цены, только растёт) — одна строка на номер с последней известной
+# ценой. Под get_broad_sample() (/browse-cached): чтобы не ходить на
+# сайт заново за широкой выборкой по региону, читаем то, что и так
+# накопили /browse-new, /search-digits, /search-letters, монитор.
+CREATE_LISTING_TABLE = """
+CREATE TABLE IF NOT EXISTS autonomera777_listing (
+    number VARCHAR(30) PRIMARY KEY,
+
+    price NUMERIC(15, 2),
+
+    city VARCHAR(10),
+
+    advert_date DATE,
+
+    seller VARCHAR(255),
+
+    source_url TEXT,
+
+    first_seen_dttm TIMESTAMP NOT NULL
+        DEFAULT NOW(),
+
+    last_seen_dttm TIMESTAMP NOT NULL
+        DEFAULT NOW()
+);
+"""
+
+CREATE_LISTING_INDEXES = """
+CREATE INDEX IF NOT EXISTS idx_autonomera777_listing_city_last_seen
+    ON autonomera777_listing (city, last_seen_dttm DESC);
+"""
+
+
 def init_db():
 
     with psycopg.connect(
@@ -104,6 +137,14 @@ def init_db():
 
             cur.execute(
                 CREATE_PRICE_HISTORY_INDEXES
+            )
+
+            cur.execute(
+                CREATE_LISTING_TABLE
+            )
+
+            cur.execute(
+                CREATE_LISTING_INDEXES
             )
 
         conn.commit()
@@ -258,6 +299,8 @@ def save_price_history(
                 if not number:
                     continue
 
+                advert_date = _parse_advert_date(offer.get("date"))
+
                 cur.execute(
                     """
                     INSERT INTO autonomera777_price_history (
@@ -274,10 +317,79 @@ def save_price_history(
                         number,
                         offer.get("price"),
                         city,
-                        _parse_advert_date(offer.get("date")),
+                        advert_date,
+                        offer.get("seller"),
+                        offer.get("url"),
+                    ),
+                )
+
+                cur.execute(
+                    """
+                    INSERT INTO autonomera777_listing (
+                        number,
+                        price,
+                        city,
+                        advert_date,
+                        seller,
+                        source_url,
+                        first_seen_dttm,
+                        last_seen_dttm
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, NOW(), NOW())
+                    ON CONFLICT (number)
+                    DO UPDATE SET
+                        price = EXCLUDED.price,
+                        city = EXCLUDED.city,
+                        advert_date = EXCLUDED.advert_date,
+                        seller = EXCLUDED.seller,
+                        source_url = EXCLUDED.source_url,
+                        last_seen_dttm = NOW()
+                    """,
+                    (
+                        number,
+                        offer.get("price"),
+                        city,
+                        advert_date,
                         offer.get("seller"),
                         offer.get("url"),
                     ),
                 )
 
         conn.commit()
+
+
+def get_broad_sample(limit: int = 240) -> list[dict]:
+    """
+    Широкая выборка Москва/область из autonomera777_listing (одна
+    строка на номер, не на снимок цены) — без похода на сайт,
+    используется вместо постраничного /browse-new (см.
+    app/similarity/client.py). Города "78"/"51" — см.
+    app/pricing/region_groups.py::CITY_MAPPING (Москва/область).
+    """
+
+    query = """
+        SELECT number, price, city, source_url
+        FROM autonomera777_listing
+        WHERE city IN ('78', '51')
+          AND price IS NOT NULL
+        ORDER BY last_seen_dttm DESC
+        LIMIT %s
+    """
+
+    with psycopg.connect(DATABASE_URL) as conn:
+
+        with conn.cursor() as cur:
+
+            cur.execute(query, (limit,))
+
+            rows = cur.fetchall()
+
+    return [
+        {
+            "number": row[0],
+            "price": row[1],
+            "city": row[2],
+            "url": row[3],
+        }
+        for row in rows
+    ]

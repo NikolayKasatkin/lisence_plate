@@ -194,26 +194,29 @@ async def fetch_specnomer_broad_cached(
 async def fetch_autonomera_broad(
     client: httpx.AsyncClient,
 ) -> list[dict]:
+    """
+    Широкая выборка Москва/область — БЕЗ похода на сайт, читает из
+    autonomera777_listing (см. /browse-cached в
+    app/autonomera777/api.py), которую и так пополняют монитор и
+    любой другой трафик через этот сервис. Раньше это было 2 живых
+    /browse-new запроса (по городу) на каждый вызов.
+    """
 
     offers = []
 
-    for city in AUTONOMERA777_CITIES:
+    try:
+        response = await client.post(
+            f"{AUTONOMERA777_API_URL}/browse-cached",
+            json={"limit": BROAD_REGION_LIMIT},
+        )
+        response.raise_for_status()
 
-        try:
-            response = await client.post(
-                f"{AUTONOMERA777_API_URL}/browse-new",
-                json={"city": city},
-            )
-            response.raise_for_status()
+        for item in response.json().get("offers", []):
+            item["source"] = "autonomera777.ru"
+            offers.append(item)
 
-            for item in response.json().get("offers", []):
-                item["source"] = "autonomera777.ru"
-                offers.append(item)
-
-        except Exception:
-            logger.exception(
-                "Autonomera777 broad fetch failed: city=%s", city
-            )
+    except Exception:
+        logger.exception("Autonomera777 broad (cached) fetch failed")
 
     return offers
 

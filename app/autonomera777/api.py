@@ -9,6 +9,7 @@ from app.autonomera777.parser import (
     parse_response,
 )
 from app.autonomera777.repository import (
+    get_broad_sample,
     get_or_create_search,
     init_db,
     save_offers,
@@ -21,6 +22,7 @@ from app.autonomera777.schemas import (
     SearchLettersRequest,
     BrowseRequest,
     BrowseResponse,
+    BrowseCachedRequest,
 )
 
 
@@ -177,6 +179,39 @@ async def search_letters(
         "count": len(offers),
         "offers": offers,
     }
+
+
+@app.post("/browse-cached")
+async def browse_cached(request: BrowseCachedRequest):
+    """
+    То же самое по смыслу, что /browse-new (широкая выборка
+    Москва/область для similarity), но БЕЗ похода на сайт — читает
+    последнюю известную цену на номер из уже накопленной истории
+    (autonomera777_listing), которую и так постоянно пополняют
+    монитор новых объявлений (раз в 30 минут) и любые другие запросы
+    к этому сервису (/search, /search-digits, /search-letters,
+    /browse-new). Используется app/similarity/client.py вместо
+    постраничного/по городам /browse-new, чтобы не грузить
+    autonomera777.ru повторно одним и тем же трафиком.
+    """
+
+    try:
+
+        offers = get_broad_sample(limit=request.limit)
+
+        return {
+            "count": len(offers),
+            "offers": offers,
+        }
+
+    except Exception as exc:
+
+        logger.exception("Autonomera777 browse-cached failed")
+
+        raise HTTPException(
+            status_code=502,
+            detail="Autonomera777 browse-cached failed",
+        ) from exc
 
 
 @app.post(

@@ -33,6 +33,10 @@ class BrowseRequest(BaseModel):
     city: str
 
 
+class BrowseCachedRequest(BaseModel):
+    limit: int = 240
+
+
 class BrowseResponse(BaseModel):
     city: str
     count: int
