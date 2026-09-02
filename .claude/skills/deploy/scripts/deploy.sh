@@ -4,8 +4,8 @@
 # скрипт и SKILL.md их не содержат.
 #
 # Использование (запускать из любого места, скрипт сам найдёт .env):
-#   scripts/deploy.sh selectel   # только specnomer
-#   scripts/deploy.sh hip        # всё остальное (+ down specnomer)
+#   scripts/deploy.sh selectel   # specnomer + autonomera777
+#   scripts/deploy.sh hip        # всё остальное (+ down specnomer, autonomera777)
 #   scripts/deploy.sh all        # оба по очереди, selectel затем hip
 
 set -euo pipefail
@@ -44,15 +44,15 @@ deploy_selectel() {
     user="$(get_env selectel_user)"
     pass="$(get_env selectel_password)"
 
-    echo "== selectel ($host): specnomer =="
+    echo "== selectel ($host): specnomer + autonomera777 =="
 
     ssh_run "$host" "$user" "$pass" "
 cd $REMOTE_DIR
 git fetch
 git pull
-docker compose build specnomer
-docker compose up -d specnomer
-docker compose ps specnomer
+docker compose build specnomer autonomera777
+docker compose up -d specnomer autonomera777
+docker compose ps specnomer autonomera777
 "
 }
 
@@ -63,21 +63,22 @@ deploy_hip() {
     user="$(get_env hip_user)"
     pass="$(get_env hip_password)"
 
-    echo "== hip ($host): всё, кроме specnomer =="
+    echo "== hip ($host): всё, кроме specnomer/autonomera777 =="
 
     # docker compose up -d (без указания сервиса) поднимает ВСЕ
-    # сервисы из docker-compose.yml, включая specnomer — он там
-    # тоже определён, просто на hip его быть не должно (боевой
-    # specnomer живёт только на selectel, иначе дублирующиеся
-    # уведомления в Telegram). Поэтому сразу после up -d гасим его
-    # здесь же.
+    # сервисы из docker-compose.yml, включая specnomer и
+    # autonomera777 — они там тоже определены, просто на hip их быть
+    # не должно (оба живут только на selectel: specnomer всегда, а
+    # autonomera777 — потому что autonomera777.ru блокирует именно
+    # IP hip, см. .claude/skills/deploy/SKILL.md). Поэтому сразу
+    # после up -d гасим их здесь же.
     ssh_run "$host" "$user" "$pass" "
 cd $REMOTE_DIR
 git fetch
 git pull
 docker compose build
 docker compose up -d
-docker compose stop specnomer
+docker compose stop specnomer autonomera777
 docker compose ps
 "
 }

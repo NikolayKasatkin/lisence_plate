@@ -70,12 +70,18 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # autonomera777 живёт на selectel вместе со specnomer (как и он —
+  # обращение с hip идёт по публичному IP, AUTONOMERA777_API_URL в
+  # .env). Раньше был на hip, но autonomera777.ru блокировал именно
+  # IP hip — с IP selectel работает (проверено). Порт публикуем и
+  # ограничиваем файрволом на selectel так же, как specnomer:8000
+  # (см. .claude/skills/deploy/SKILL.md).
   autonomera777:
     build: .
     container_name: autonomera777
     command: uvicorn app.autonomera777.api:app --host 0.0.0.0 --port 8002
-    # Порт не публикуем — используется только другими контейнерами
-    # через внутреннюю docker-сеть (AUTONOMERA777_API_URL=http://autonomera777:8002).
+    ports:
+      - "8002:8002"
     env_file:
       - .env
     depends_on:
@@ -95,8 +101,6 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      autonomera777:
-        condition: service_started
     restart: unless-stopped
 
 
@@ -111,8 +115,6 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      autonomera777:
-        condition: service_started
 
     # Порт не публикуем — app/main.py вообще не поднимает HTTP-сервер
     # (только Telegram/VK polling), публикация ничего не обслуживала.

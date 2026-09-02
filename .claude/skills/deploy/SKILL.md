@@ -1,6 +1,6 @@
 ---
 name: deploy
-description: Deploy the latest code to the two production servers (selectel — runs only specnomer; hip — runs everything else) via git pull + docker compose rebuild. Use when the user asks to deploy, ship, roll out, or push changes live to prod.
+description: Deploy the latest code to the two production servers (selectel — runs specnomer + autonomera777; hip — runs everything else) via git pull + docker compose rebuild. Use when the user asks to deploy, ship, roll out, or push changes live to prod.
 ---
 
 # Deploy
@@ -15,8 +15,15 @@ skill was invoked explicitly.
 | | selectel | hip |
 |---|---|---|
 | host | `selectel_host` in `.env` | `hip_host` in `.env` |
-| runs | **only** `specnomer` | everything **except** `specnomer` |
+| runs | `specnomer` + `autonomera777` | everything **except** those two |
 | remote dir | `lisence_plate` (yes, that's the real dirname on both servers — not a typo to fix) |
+
+`autonomera777` moved to selectel because autonomera777.ru was blocking
+specifically hip's IP (confirmed: same requests work fine from selectel and
+from a residential IP, time out from hip). If it starts getting blocked from
+selectel too, that's a site-side thing, not a deploy bug — don't "fix" it by
+moving it back without checking connectivity from both IPs first
+(`curl -o /dev/null -w '%{http_code} %{time_total}s\n' https://autonomera777.ru/`).
 
 Credentials (`selectel_host/user/password`, `hip_host/user/password`) live in
 the repo's `.env` (gitignored). Never print them, never copy them into a
@@ -47,10 +54,10 @@ tracked file (this skill's own files included) — always read them from
    (or `... deploy.sh all` to do both back to back). The script SSHes in via
    `sshpass`, does `git fetch && git pull`, rebuilds, and brings the right
    service(s) up. On hip it runs `docker compose up -d` with no service name
-   — that starts *every* service in `docker-compose.yml`, `specnomer`
-   included, so the script follows up with `docker compose stop specnomer`
-   there. Don't skip that step if you ever run the hip commands manually
-   instead of via the script.
+   — that starts *every* service in `docker-compose.yml`, `specnomer` and
+   `autonomera777` included, so the script follows up with
+   `docker compose stop specnomer autonomera777` there. Don't skip that step
+   if you ever run the hip commands manually instead of via the script.
 4. **Verify.** The script prints `docker compose ps` at the end of each
    server's run — check nothing is `Exit`/unhealthy. For anything
    non-obvious, `ssh` in and `docker compose logs --tail 50 <service>`.
