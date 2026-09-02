@@ -188,13 +188,24 @@ class SpecnomerRepository:
         /browse-new (см. app/similarity/client.py) — ту же by-region
         выборку и так постоянно пополняет монитор (раз в 30 минут) и
         любой другой трафик через specnomer.
+
+        DISTINCT ON (number) — таблица уникальна по external_id, не
+        по номеру: если объявление перевыставили (новый external_id
+        на тот же номер), в ней окажется несколько строк на один
+        номер с разной ценой. Берём самую свежую.
         """
 
         query = """
             SELECT number, price, region, external_id, source, source_url
-            FROM specnomer.listing
-            WHERE region IN ('Москва', 'Московская область')
-              AND price IS NOT NULL
+            FROM (
+                SELECT DISTINCT ON (number)
+                    number, price, region, external_id, source, source_url,
+                    last_seen_dttm
+                FROM specnomer.listing
+                WHERE region IN ('Москва', 'Московская область')
+                  AND price IS NOT NULL
+                ORDER BY number, last_seen_dttm DESC
+            ) latest
             ORDER BY last_seen_dttm DESC
             LIMIT %s
         """
