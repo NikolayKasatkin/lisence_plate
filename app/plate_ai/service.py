@@ -28,6 +28,7 @@ def format_price(price: int) -> str:
 
 def format_offers(
     number: str,
+    price: int,
     offers: list,
 ) -> str:
 
@@ -43,8 +44,18 @@ def format_offers(
         ]
 
         if offer.price is not None:
+
+            # Наша цена как post_price, цена похожего — как
+            # market_price (та же логика, что и у Медиана/Рынок):
+            # похожий дороже нас -> зелёный (мы дешевле рынка),
+            # похожий дешевле нас -> красный.
+            offer_valuation = price_valuation_icon(
+                price, offer.price
+            )
+
             lines.append(
                 f"💵 {format_price(offer.price)}"
+                f"   {offer_valuation['icon']} {offer_valuation['diff']}%"
             )
         else:
             lines.append(
@@ -199,7 +210,7 @@ async def build_number_message(
 
         parts = [
             header,
-            format_offers(number, result.offers),
+            format_offers(number, price, result.offers),
         ]
 
         stats_parts = []
