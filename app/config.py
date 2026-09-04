@@ -42,6 +42,11 @@ PLATE_AI_URL = os.getenv(
     "http://plate-ai:8003"
 )
 
+BASENUM_API_URL = os.getenv(
+    "BASENUM_API_URL",
+    "http://basenum:8005",
+)
+
 ENABLE_REGION_FILTER = (
     os.getenv(
         "ENABLE_REGION_FILTER",

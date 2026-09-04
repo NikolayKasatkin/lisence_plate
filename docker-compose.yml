@@ -156,6 +156,17 @@ services:
     restart: unless-stopped
 
 
+  basenum:
+    build: .
+    container_name: basenum
+    command: uvicorn app.basenum.api:app --host 0.0.0.0 --port 8005
+    env_file:
+      - .env
+    # Порт не публикуем — вызывается только внутри docker-сети
+    # (BASENUM_API_URL=http://basenum:8005), как plate-ai/similarity.
+    restart: unless-stopped
+
+
   backup:
     image: postgres:16-alpine
 

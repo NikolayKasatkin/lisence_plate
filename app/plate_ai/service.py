@@ -1,8 +1,10 @@
 import logging
 
+import httpx
+
 from app.pricing.aggregator import aggregator
 
-from app.config import ENABLE_REGION_FILTER, MIN_POST_PRICE
+from app.config import BASENUM_API_URL, ENABLE_REGION_FILTER, MIN_POST_PRICE
 
 from app.pricing.region_groups import (
     is_allowed_region,
@@ -24,6 +26,10 @@ logger = logging.getLogger(__name__)
 
 def format_price(price: int) -> str:
     return f"{price:,} ₽".replace(",", " ")
+
+
+def format_rub(price: int) -> str:
+    return f"{price:,} руб".replace(",", " ")
 
 
 def format_offers(
@@ -286,6 +292,40 @@ async def build_number_message(
 
             logger.exception(
                 "Ensemble estimate failed: %s",
+                number,
+            )
+
+        # Отдельный try/except по той же причине, что и ensemble выше:
+        # basenum.ru — сторонний сайт, недоступность не должна ронять
+        # уже собранное сообщение.
+        try:
+
+            async with httpx.AsyncClient(timeout=30) as http_client:
+
+                basenum_response = await http_client.post(
+                    f"{BASENUM_API_URL}/estimate",
+                    json={"number": number},
+                )
+
+                basenum_response.raise_for_status()
+
+                basenum_price = basenum_response.json().get("price")
+
+            if basenum_price is not None:
+
+                basenum_valuation = price_valuation_icon(
+                    price, basenum_price
+                )
+
+                stats_parts.append(
+                    f"Basenum рынок: {format_rub(basenum_price)}"
+                    f"   {basenum_valuation['icon']} {basenum_valuation['diff']}%"
+                )
+
+        except Exception:
+
+            logger.exception(
+                "Basenum estimate failed: %s",
                 number,
             )
 
