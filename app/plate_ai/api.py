@@ -247,6 +247,16 @@ async def list_plates(
 
             segment = clean_text[end:next_start]
 
+            # Первому номеру вдобавок отдаём весь текст ДО него —
+            # цену часто пишут перед номером ("600 т.р С228ОО99"), а
+            # не только после. Остальным номерам это не нужно: текст
+            # между двумя номерами уже целиком достаётся ПРЕДЫДУЩЕМУ
+            # (сегмент next_start выше) — если добавить его ещё и
+            # СЛЕДУЮЩЕМУ, для списков вида "АА11АА11 - 300т.р,
+            # ВВ22ВВ22 - 500т.р" оба номера начнут находить "300".
+            if i == 0:
+                segment = clean_text[:start] + " " + segment
+
             price = extract_price_regex(segment)
 
             if price is not None and number not in segment_prices:
