@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import os
+import random
 import re
 
 import httpx
@@ -14,7 +15,29 @@ logger = logging.getLogger(__name__)
 # сначала с hip, потом и с selectel, куда сервис переносили именно
 # из-за этого) — ходим через residential-прокси. Пусто/не задано ->
 # запросы идут напрямую (как раньше).
-PROXY_URL = os.getenv("AUTONOMERA777_PROXY_URL") or None
+#
+# Пул прокси даёт отдельный IP на каждый порт в диапазоне (у
+# proxy.market — 10000-10999): если URL содержит "{port}", на каждое
+# подключение подставляем случайный порт из диапазона — иначе весь
+# трафик (сотни запросов/час) идёт с одного-единственного IP, который
+# сайт может зафлагать так же, как раньше банил целый датацентр.
+PROXY_URL_TEMPLATE = os.getenv("AUTONOMERA777_PROXY_URL") or None
+PROXY_PORT_MIN = int(os.getenv("AUTONOMERA777_PROXY_PORT_MIN", "10000"))
+PROXY_PORT_MAX = int(os.getenv("AUTONOMERA777_PROXY_PORT_MAX", "10999"))
+
+
+def get_proxy_url() -> str | None:
+
+    if not PROXY_URL_TEMPLATE:
+        return None
+
+    if "{port}" not in PROXY_URL_TEMPLATE:
+        return PROXY_URL_TEMPLATE
+
+    port = random.randint(PROXY_PORT_MIN, PROXY_PORT_MAX)
+
+    return PROXY_URL_TEMPLATE.format(port=port)
+
 
 BASE_URL = "https://autonomera777.ru"
 SEARCH_URL = (
@@ -102,7 +125,7 @@ class Autonomera777Client:
             timeout=self.timeout,
             headers=DEFAULT_HEADERS,
             follow_redirects=True,
-            proxy=PROXY_URL,
+            proxy=get_proxy_url(),
         ) as client:
 
             for page in range(max_pages):
@@ -292,7 +315,7 @@ class Autonomera777Client:
             timeout=self.timeout,
             headers=DEFAULT_HEADERS,
             follow_redirects=True,
-            proxy=PROXY_URL,
+            proxy=get_proxy_url(),
         ) as client:
 
             response = await client.get(
