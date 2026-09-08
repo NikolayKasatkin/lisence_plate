@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import os
 import re
 
 import httpx
@@ -8,6 +9,12 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
+
+# autonomera777.ru блокирует датацентр-диапазоны (было заблокировано
+# сначала с hip, потом и с selectel, куда сервис переносили именно
+# из-за этого) — ходим через residential-прокси. Пусто/не задано ->
+# запросы идут напрямую (как раньше).
+PROXY_URL = os.getenv("AUTONOMERA777_PROXY_URL") or None
 
 BASE_URL = "https://autonomera777.ru"
 SEARCH_URL = (
@@ -95,6 +102,7 @@ class Autonomera777Client:
             timeout=self.timeout,
             headers=DEFAULT_HEADERS,
             follow_redirects=True,
+            proxy=PROXY_URL,
         ) as client:
 
             for page in range(max_pages):
@@ -284,6 +292,7 @@ class Autonomera777Client:
             timeout=self.timeout,
             headers=DEFAULT_HEADERS,
             follow_redirects=True,
+            proxy=PROXY_URL,
         ) as client:
 
             response = await client.get(
