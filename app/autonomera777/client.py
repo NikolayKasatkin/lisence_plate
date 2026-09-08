@@ -105,6 +105,63 @@ class Autonomera777Client:
             "type": "standart",
         }
 
+    async def _fetch_page(
+        self,
+        payload: dict,
+        page: int,
+        attempts: int = 3,
+    ) -> str | None:
+        """
+        Один запрос страницы, с ретраем на СВЕЖЕЙ ноде прокси.
+
+        Пул residential-прокси (pool.proxy.market) отдаёт заметную
+        долю дохлых нод ("503 No exit node" и т.п.) — каждая попытка
+        поднимает НОВЫЙ AsyncClient с новым get_proxy_url() (новый
+        порт = новый IP), а не переиспользует клиент с уже мёртвой
+        нодой.
+        """
+
+        params = {
+            "number": json.dumps(
+                payload,
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ),
+            "start": str(page * PAGE_SIZE),
+        }
+
+        for attempt in range(attempts):
+
+            try:
+
+                async with httpx.AsyncClient(
+                    timeout=self.timeout,
+                    headers=DEFAULT_HEADERS,
+                    follow_redirects=True,
+                    proxy=get_proxy_url(),
+                ) as client:
+
+                    response = await client.get(
+                        SEARCH_URL,
+                        params=params,
+                    )
+
+                    response.raise_for_status()
+
+                    return response.text
+
+            except Exception:
+
+                logger.warning(
+                    "Autonomera777 page failed: page=%s attempt=%s/%s",
+                    page,
+                    attempt + 1,
+                    attempts,
+                    exc_info=True,
+                )
+
+        return None
+
     async def _fetch_pages(
         self,
         payload: dict,
@@ -121,62 +178,37 @@ class Autonomera777Client:
 
         html_parts = []
 
-        async with httpx.AsyncClient(
-            timeout=self.timeout,
-            headers=DEFAULT_HEADERS,
-            follow_redirects=True,
-            proxy=get_proxy_url(),
-        ) as client:
+        for page in range(max_pages):
 
-            for page in range(max_pages):
+            page_html = await self._fetch_page(payload, page)
 
-                params = {
-                    "number": json.dumps(
-                        payload,
-                        ensure_ascii=False,
-                        separators=(",", ":"),
-                    ),
-                    "start": str(page * PAGE_SIZE),
-                }
+            if page_html is None:
 
-                try:
-
-                    response = await client.get(
-                        SEARCH_URL,
-                        params=params,
-                    )
-
-                    response.raise_for_status()
-
-                    page_html = response.text
-
-                except Exception:
-
-                    # Сбой одной страницы не должен терять уже
-                    # собранные — отдаём то, что успели набрать.
-                    logger.exception(
-                        "Autonomera777 page failed: page=%s, "
-                        "возвращаю %s уже собранных страниц",
-                        page,
-                        len(html_parts),
-                    )
-
-                    break
-
-                html_parts.append(page_html)
-
-                count = len(
-                    ADVERT_ID_RE.findall(page_html)
+                # Сбой одной страницы не должен терять уже
+                # собранные — отдаём то, что успели набрать.
+                logger.error(
+                    "Autonomera777 page failed after retries: page=%s, "
+                    "возвращаю %s уже собранных страниц",
+                    page,
+                    len(html_parts),
                 )
 
-                if count < PAGE_SIZE:
-                    break
+                break
 
-                if (
-                    request_delay > 0
-                    and page < max_pages - 1
-                ):
-                    await asyncio.sleep(request_delay)
+            html_parts.append(page_html)
+
+            count = len(
+                ADVERT_ID_RE.findall(page_html)
+            )
+
+            if count < PAGE_SIZE:
+                break
+
+            if (
+                request_delay > 0
+                and page < max_pages - 1
+            ):
+                await asyncio.sleep(request_delay)
 
         return "".join(html_parts)
 
@@ -298,31 +330,16 @@ class Autonomera777Client:
             "type": "standart",
         }
 
-        params = {
-            "number": json.dumps(
-                payload,
-                ensure_ascii=False,
-                separators=(",", ":"),
-            )
-        }
-
         logger.info(
             "Autonomera777 browse: city=%s",
             city,
         )
 
-        async with httpx.AsyncClient(
-            timeout=self.timeout,
-            headers=DEFAULT_HEADERS,
-            follow_redirects=True,
-            proxy=get_proxy_url(),
-        ) as client:
+        html = await self._fetch_page(payload, page=0)
 
-            response = await client.get(
-                SEARCH_URL,
-                params=params,
+        if html is None:
+            raise RuntimeError(
+                f"Autonomera777 browse failed after retries: city={city}"
             )
 
-            response.raise_for_status()
-
-            return response.text
+        return html
