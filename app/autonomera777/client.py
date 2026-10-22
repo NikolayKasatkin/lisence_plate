@@ -122,7 +122,17 @@ class Autonomera777Client:
         одной ноды 6 попыток подряд проваливаются с шансом ~0.18%
         (0.35^6) — не "никогда", но практически никогда, при этом
         и не бесконечно долго при полностью упавшем пуле.
+
+        Таймаут на ПОПЫТКУ — короче self.timeout специально: дохлая
+        нода обычно отваливается за доли секунды (503/504 от самого
+        прокси), а self.timeout=30 на каждую из 6 попыток давал бы
+        до 180с на одну страницу — вызывающий код (aggregator.py и
+        др.) ждёт нас максимум ~70с, и раньше за этот бюджет не
+        успевали даже 2-3 медленные попытки подряд, роняя запрос
+        ошибкой ещё ДО того, как ретраи сами нашли бы живую ноду.
         """
+
+        attempt_timeout = min(self.timeout, 10)
 
         params = {
             "number": json.dumps(
@@ -138,7 +148,7 @@ class Autonomera777Client:
             try:
 
                 async with httpx.AsyncClient(
-                    timeout=self.timeout,
+                    timeout=attempt_timeout,
                     headers=DEFAULT_HEADERS,
                     follow_redirects=True,
                     proxy=get_proxy_url(),

@@ -187,7 +187,8 @@ async def process_city(
 async def run():
     ensure_schema()
 
-    async with httpx.AsyncClient(timeout=30) as client:
+    # 70, не 30 — см. app/pricing/aggregator.py.__init__ для причины.
+    async with httpx.AsyncClient(timeout=70) as client:
 
         for city_name, city_code in CITY_MAPPING.items():
             await seed_city(client, city_name, city_code)

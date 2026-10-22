@@ -330,7 +330,11 @@ class PriceAggregator:
             return []
 
     def __init__(self):
-        self.timeout = 30
+        # 70, не 30: autonomera777-сервис внутри ретраит до 6 попыток
+        # по ~10с на дохлых нодах прокси (см. app/autonomera777/
+        # client.py::_fetch_page) — 30с здесь обрубал запрос раньше,
+        # чем ретраи сами успевали найти живую ноду.
+        self.timeout = 70
 
     async def request_specnomer(
         self,
