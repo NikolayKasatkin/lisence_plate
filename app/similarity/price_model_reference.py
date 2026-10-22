@@ -175,7 +175,20 @@ def predict_reference_price(number: str) -> dict | None:
     if not features:
         return None
 
-    row = [[features[name] for name in CAT_FEATURES]]
+    # Не берём features[name] по имени из CAT_FEATURES напрямую:
+    # "number" в этом словаре — весь номер ("А111АА77", см. ниже), а
+    # колонка "number" в обучающей таблице — только 3 цифры (digits).
+    # Раньше здесь по ошибке передавался весь номер, которого модель
+    # при обучении не видела, и прогноз уезжал в сторону.
+    row = [[
+        features["letter_category"],
+        features["digit_category"],
+        features["region"],
+        features["region_area"],
+        features["region_era"],
+        features["series"],
+        features["digits"],
+    ]]
 
     log_price = float(model.predict(row)[0])
 
