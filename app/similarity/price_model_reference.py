@@ -7,44 +7,47 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-# Обучена на data/exports/plates_training_features (руками проставленные
-# реперные цены — см. app/scripts/train_reference_catboost.py), НЕ на
-# спарсенных ценах с сайтов, как price_model.py/price_model_v2.py.
-# Датасет собирался только локально, но модель (и lookup ниже) —
-# статические файлы, скопированные в models/ и на прод вручную (scp,
-# не через git — сама обучающая таблица в проде не нужна и её там
-# нет).
+# Основной путь — lookup по реперным точкам (plate_training_prices,
+# собрано локально), БЕЗ машинного обучения. История: CatBoost и
+# линейная регрессия обе давали нестабильные/сильно промахивающиеся
+# прогнозы на номерах с одной "обычной" стороной (серия ХНС/ТТВ/РАН
+# и т.п., никогда не встречавшихся в обучении), потому что боролись с
+# комбинацией признаков там, где для 85% реальных номеров правильный
+# ответ — это просто цена ОДНОЙ особой стороны (другая обычная и не
+# добавляет ничего). Прямой lookup по иерархии точности решает это
+# ровно и без сюрпризов:
+#
+#   1. Точное совпадение (серия+номер+регион)
+#   2. Обе стороны обычные -> базовая цена региона
+#   3. Одна сторона особая -> точный эталон именно этой стороны
+#      (конкретная серия/число), другая сторона игнорируется
+#      (не добавляет и не вычитает ничего)
+#   4. Обе стороны особые -> медиана по реально оценённым руками
+#      комбинациям именно этой пары категорий (тут нет чистой
+#      формулы — проверяли умножение/сумму/max, ничего не подошло
+#      лучше медианы по факту)
+#   5. Если вообще ничего из таблиц не нашлось (совсем новая
+#      категория/регион без единой реперной точки) — запасной
+#      вариант: прогоняем через CatBoost (app/scripts/
+#      train_reference_catboost.py), который хоть как-то
+#      экстраполирует, лучше, чем совсем ничего не вернуть.
+#
+# ~85% реальных номеров попадают в (2)/(3) и получают точный эталон
+# без приближений; ~15% ("обе особые") идут в (4); CatBoost (5) —
+# крайний случай, когда и этого нет.
+LOOKUP_PATH = Path(
+    os.getenv(
+        "REFERENCE_LOOKUP_PATH",
+        "/app/models/reference_lookup_tables.json",
+    )
+)
+
 MODEL_PATH = Path(
     os.getenv(
         "REFERENCE_PRICE_MODEL_PATH",
         "/app/models/catboost_reference_model.cbm",
     )
 )
-
-# Точные совпадения (серия+номер+регион), которые реально есть в
-# обучающей таблице (plate_training_prices, только строки с ОБОИМИ
-# заполненными полями — "серия сама по себе"/"номер сам по себе" не
-# считаются, это не цена конкретного номера) — для них отдаём цену
-# из датасета напрямую, без прогона через модель: модель обучена со
-# сглаживанием (регуляризация против переобучения на редких
-# комбинациях), поэтому даже на знакомой строке она не обязана выдать
-# точно то же число, что было в обучении.
-LOOKUP_PATH = Path(
-    os.getenv(
-        "REFERENCE_PRICE_LOOKUP_PATH",
-        "/app/models/reference_price_lookup.json",
-    )
-)
-
-CAT_FEATURES = [
-    "letter_category",
-    "digit_category",
-    "region",
-    "region_area",
-    "region_era",
-    "series",
-    "number",
-]
 
 RUS_LETTERS = "АВЕКМНОРСТУХ"
 
@@ -59,9 +62,6 @@ ALLOWED_REGIONS = {
 MOSCOW_REGIONS = {"77", "97", "99", "177", "197", "199", "777"}
 OLD_REGIONS = {"77", "97", "99", "50", "90"}
 
-# Те же списки, что при подготовке data/exports/plates_reference_template.xlsx
-# (app/scripts/build_reference_template.py) — границы категорий должны
-# совпадать между обучением и инференсом.
 SPECIAL_SERIES = {"АМР", "СКР", "ЕКХ", "ОКС", "КХА", "МОО", "ОКО", "ЕОР"}
 MEANINGFUL_LETTERS = {
     "КОТ", "СОН", "НОС", "РАК", "СОК", "ТОК", "РОК", "МОХ",
@@ -111,13 +111,11 @@ def digit_category(digits: str) -> str:
 
 def extract_reference_features(number: str) -> dict | None:
     """
-    М803ММ150 -> словарь признаков в том же формате, что
-    plate_training_features в БД (см. app/scripts/
-    train_reference_catboost.py) — letter_category/digit_category
-    определяются той же логикой, что при разметке датасета.
+    М803ММ150 -> словарь признаков (та же разметка, что при
+    подготовке датасета).
 
     None, если номер не разбирается на буква-3цифры-2буквы-регион,
-    либо регион за пределами 13 кодов, на которых обучена модель.
+    либо регион за пределами 13 поддерживаемых кодов.
     """
 
     match = PLATE_RE.match((number or "").strip().upper())
@@ -145,11 +143,39 @@ def extract_reference_features(number: str) -> dict | None:
     }
 
 
-_model = None
 _lookup = None
 
 
-def _load():
+def _load_lookup() -> dict | None:
+    global _lookup
+
+    if _lookup is not None:
+        return _lookup
+
+    if not LOOKUP_PATH.exists():
+        logger.warning(
+            "Reference lookup tables not found at %s — "
+            "/predict-price-reference will 503",
+            LOOKUP_PATH,
+        )
+        return None
+
+    with open(LOOKUP_PATH, encoding="utf-8") as f:
+        _lookup = json.load(f)
+
+    logger.info(
+        "Reference lookup tables loaded from %s: %s точных совпадений",
+        LOOKUP_PATH,
+        len(_lookup.get("exact", {})),
+    )
+
+    return _lookup
+
+
+_model = None
+
+
+def _load_model():
     global _model
 
     if _model is not None:
@@ -158,7 +184,7 @@ def _load():
     if not MODEL_PATH.exists():
         logger.warning(
             "Reference price model not found at %s — "
-            "/predict-price-reference will 503",
+            "no fallback for lookup misses",
             MODEL_PATH,
         )
         return None
@@ -170,50 +196,22 @@ def _load():
 
     _model = model
 
-    logger.info("Reference price model loaded from %s", MODEL_PATH)
+    logger.info("Reference price fallback model loaded from %s", MODEL_PATH)
 
     return _model
 
 
-def _load_lookup() -> dict:
-    global _lookup
-
-    if _lookup is not None:
-        return _lookup
-
-    if not LOOKUP_PATH.exists():
-        logger.warning(
-            "Reference price lookup not found at %s — "
-            "exact-match short-circuit disabled",
-            LOOKUP_PATH,
-        )
-        _lookup = {}
-        return _lookup
-
-    with open(LOOKUP_PATH, encoding="utf-8") as f:
-        _lookup = json.load(f)
-
-    logger.info(
-        "Reference price lookup loaded from %s: %s записей",
-        LOOKUP_PATH,
-        len(_lookup),
-    )
-
-    return _lookup
-
-
 def predict_reference_price(number: str) -> dict | None:
     """
-    Прогноз по модели, обученной на реперных точках (см. модуль-докстринг).
+    См. модуль-докстринг для иерархии lookup'а.
 
-    None, если модель не обучена (нет файла) ИЛИ номер некорректен/регион
-    не из 13 поддерживаемых — вызывающий код сам различает эти случаи
-    по наличию файла, если это важно.
+    None, если таблиц нет на диске ИЛИ номер некорректен/регион не
+    из 13 поддерживаемых.
     """
 
-    model = _load()
+    tables = _load_lookup()
 
-    if model is None:
+    if tables is None:
         return None
 
     features = extract_reference_features(number)
@@ -221,43 +219,82 @@ def predict_reference_price(number: str) -> dict | None:
     if not features:
         return None
 
-    lookup_key = (
-        f"{features['series']}|{features['digits']}|{features['region']}"
-    )
+    series = features["series"]
+    digits = features["digits"]
+    region = features["region"]
+    letter_cat = features["letter_category"]
+    digit_cat = features["digit_category"]
 
-    exact_price = _load_lookup().get(lookup_key)
+    letter_special = letter_cat != "нет"
+    digit_special = digit_cat != "нет"
 
-    if exact_price is not None:
+    price = None
+    source = None
 
-        return {
-            "number": features["number"],
-            "predicted_price": exact_price,
-            "letter_category": features["letter_category"],
-            "digit_category": features["digit_category"],
-            "source": "dataset",
-        }
+    # 1. Точное совпадение.
+    price = tables["exact"].get(f"{series}|{digits}|{region}")
+    if price is not None:
+        source = "exact"
 
-    # Не берём features[name] по имени из CAT_FEATURES напрямую:
-    # "number" в этом словаре — весь номер ("А111АА77", см. ниже), а
-    # колонка "number" в обучающей таблице — только 3 цифры (digits).
-    # Раньше здесь по ошибке передавался весь номер, которого модель
-    # при обучении не видела, и прогноз уезжал в сторону.
-    row = [[
-        features["letter_category"],
-        features["digit_category"],
-        features["region"],
-        features["region_area"],
-        features["region_era"],
-        features["series"],
-        features["digits"],
-    ]]
+    # 2. Обе обычные -> база региона.
+    if price is None and not letter_special and not digit_special:
+        price = tables["baseline"].get(region)
+        source = "baseline"
 
-    log_price = float(model.predict(row)[0])
+    # 3. Одна сторона особая -> точный эталон этой стороны (с
+    # категорийным фолбэком, если именно этой серии/числа нет).
+    if price is None and letter_special and not digit_special:
+        price = tables["letter_anchor"].get(f"{series}|{region}")
+        source = "letter_anchor"
+        if price is None:
+            price = tables["letter_category_median"].get(f"{letter_cat}|{region}")
+            source = "letter_category_median"
+
+    if price is None and digit_special and not letter_special:
+        price = tables["digit_anchor"].get(f"{digits}|{region}")
+        source = "digit_anchor"
+        if price is None:
+            price = tables["digit_category_median"].get(f"{digit_cat}|{region}")
+            source = "digit_category_median"
+
+    # 4. Обе особые -> медиана по реальным комбо этой пары категорий.
+    if price is None and letter_special and digit_special:
+        category = f"{letter_cat} + {digit_cat}"
+        price = tables["both_special_median"].get(f"{category}|{region}")
+        source = "both_special_median"
+
+    # 5. Совсем ничего не нашлось ни в одной таблице (редкая
+    # категория/регион без единой реперной точки) -> CatBoost как
+    # последний рубеж, лучше приблизительный прогноз, чем ничего.
+    if price is None:
+
+        model = _load_model()
+
+        if model is None:
+            return None
+
+        row = [[
+            letter_cat,
+            digit_cat,
+            region,
+            features["region_area"],
+            features["region_era"],
+            series,
+            digits,
+        ]]
+
+        try:
+            log_price = float(model.predict(row)[0])
+            price = math.exp(log_price)
+            source = "model_fallback"
+        except Exception:
+            logger.exception("Fallback CatBoost predict failed: %s", number)
+            return None
 
     return {
         "number": features["number"],
-        "predicted_price": round(math.exp(log_price)),
-        "letter_category": features["letter_category"],
-        "digit_category": features["digit_category"],
-        "source": "model",
+        "predicted_price": round(price),
+        "letter_category": letter_cat,
+        "digit_category": digit_cat,
+        "source": source,
     }
