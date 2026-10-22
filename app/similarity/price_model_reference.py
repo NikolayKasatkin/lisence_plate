@@ -257,11 +257,49 @@ def predict_reference_price(number: str) -> dict | None:
             price = tables["digit_category_median"].get(f"{digit_cat}|{region}")
             source = "digit_category_median"
 
-    # 4. Обе особые -> медиана по реальным комбо этой пары категорий.
+    # 4. Обе особые — тут нет чистой формулы (проверяли умножение,
+    # сумму, max — всё хуже), но и плоская медиана по категории
+    # опасна: "Спец серии" внутри себя разномастна (ЕОР=50к сама по
+    # себе, АМР=7.5М — в 150 раз дороже), и медиана по паре "Спец
+    # серии + Первая сотня" может целиком состоять из примеров АМР/
+    # СКР и присвоить их цену дешёвой ЕОР.
+    #
+    # Вместо абсолютной медианы берём типичный МНОЖИТЕЛЬ (combo /
+    # alone), который куда стабильнее между разными сериями/цифрами
+    # одной категории, и применяем его к ТОЧНОМУ собственному
+    # эталону именно этой серии/цифры — так премия за цифру
+    # масштабируется от реальной цены ЕОР, а не от цены АМР.
     if price is None and letter_special and digit_special:
-        category = f"{letter_cat} + {digit_cat}"
-        price = tables["both_special_median"].get(f"{category}|{region}")
-        source = "both_special_median"
+
+        letter_value = tables["letter_anchor"].get(f"{series}|{region}")
+        digit_value = tables["digit_anchor"].get(f"{digits}|{region}")
+
+        via_digit_ratio = None
+        via_letter_ratio = None
+
+        if letter_value is not None:
+            ratio = tables["digit_ratio_median"].get(f"{digit_cat}|{region}")
+            if ratio is not None:
+                via_digit_ratio = letter_value * ratio
+
+        if digit_value is not None:
+            ratio = tables["letter_ratio_median"].get(f"{letter_cat}|{region}")
+            if ratio is not None:
+                via_letter_ratio = digit_value * ratio
+
+        if via_digit_ratio is not None and via_letter_ratio is not None:
+            price = (via_digit_ratio * via_letter_ratio) ** 0.5
+            source = "both_special_ratio"
+        elif via_digit_ratio is not None:
+            price = via_digit_ratio
+            source = "both_special_ratio"
+        elif via_letter_ratio is not None:
+            price = via_letter_ratio
+            source = "both_special_ratio"
+        else:
+            category = f"{letter_cat} + {digit_cat}"
+            price = tables["both_special_median"].get(f"{category}|{region}")
+            source = "both_special_median"
 
     # 5. Совсем ничего не нашлось ни в одной таблице (редкая
     # категория/регион без единой реперной точки) -> CatBoost как
