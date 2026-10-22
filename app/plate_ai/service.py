@@ -14,12 +14,6 @@ from app.similarity.price_model_reference import predict_reference_price
 
 from app.valuation.undervalued_detector import is_undervalued, price_valuation_icon
 
-# Комбинация "по одной метрике переплата, по другой ровно рынок,
-# нигде не дешевле" — сигнал слишком слабый, чтобы стоило показывать
-# (is_undervalued пропускает это, если ratio по другой метрике всё
-# же >= порога — см. app/valuation/undervalued_detector.py).
-_MIXED_SIGNAL_ICONS = {"🔴", "⚪"}
-
 logger = logging.getLogger(__name__)
 
 
@@ -175,39 +169,17 @@ async def build_number_message(
             )
         )
 
-        is_good, valuation = is_undervalued(
+        # Фильтры "дешевле медианы"/"смешанный сигнал" убраны — бот
+        # теперь отправляет сообщение по любому номеру, прошедшему
+        # региональный/ценовой фильтр выше, независимо от того, как
+        # цена поста соотносится с медианой. valuation всё равно
+        # нужен ниже — только для раскраски 🟢/🔴/⚪ в блоках
+        # Медиана/Цена, не для решения "отправлять или нет".
+        _, valuation = is_undervalued(
             price,
             stats,
             letter_stats,
         )
-
-        if not is_good:
-
-            logger.info(
-                "Filtered number %s. Price=%s",
-                number,
-                price,
-            )
-
-            return None
-
-        digit_icon = (valuation.get("digit") or {}).get("icon")
-        letter_icon = (valuation.get("letter") or {}).get("icon")
-
-        if (
-            digit_icon
-            and letter_icon
-            and {digit_icon, letter_icon} == _MIXED_SIGNAL_ICONS
-        ):
-
-            logger.info(
-                "Filtered number %s: mixed red/white signal (digit=%s, letter=%s)",
-                number,
-                digit_icon,
-                letter_icon,
-            )
-
-            return None
 
         details_parts = [
             format_offers(number, price, result.offers),
