@@ -198,9 +198,7 @@ async def build_number_message(
             letter_stats,
         )
 
-        details_parts = [
-            format_offers(number, price, result.offers),
-        ]
+        details_parts = []
 
         # Отдельный try/except: сбой референсной модели не должен
         # убивать всё сообщение — просто не будет этой строки (см.
@@ -227,6 +225,10 @@ async def build_number_message(
                 "Reference price model failed: %s",
                 number,
             )
+
+        details_parts.append(
+            format_offers(number, price, result.offers)
+        )
 
         if stats:
 
