@@ -94,7 +94,7 @@ def main():
     )
 
     eval_model = CatBoostRegressor(
-        iterations=5000,
+        iterations=10000,
         early_stopping_rounds=150,
         **params,
     )
