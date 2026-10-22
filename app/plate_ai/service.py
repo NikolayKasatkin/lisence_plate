@@ -1,17 +1,16 @@
+import html
 import logging
-
-import httpx
 
 from app.pricing.aggregator import aggregator
 
-from app.config import BASENUM_API_URL, ENABLE_REGION_FILTER, MIN_POST_PRICE
+from app.config import ENABLE_REGION_FILTER, MIN_POST_PRICE
 
 from app.pricing.region_groups import (
     is_allowed_region,
     is_supported_region,
 )
 
-from app.similarity.ensemble import ensemble_estimate_and_percentile
+from app.similarity.price_model_reference import predict_reference_price
 
 from app.valuation.undervalued_detector import is_undervalued, price_valuation_icon
 
@@ -26,10 +25,6 @@ logger = logging.getLogger(__name__)
 
 def format_price(price: int) -> str:
     return f"{price:,} ₽".replace(",", " ")
-
-
-def format_rub(price: int) -> str:
-    return f"{price:,} руб".replace(",", " ")
 
 
 def format_offers(
@@ -70,7 +65,7 @@ def format_offers(
 
         if offer.url:
             lines.append(
-                f"🔗 {offer.url}"
+                f"🔗 {html.escape(offer.url)}"
             )
 
         blocks.append(
@@ -151,7 +146,7 @@ async def build_number_message(
     header = (
         f"🚘 {number}\n"
         f"💰 {format_price(price)}\n"
-        f"📢 {source}"
+        f"📢 {html.escape(source)}"
     )
 
     try:
@@ -214,16 +209,13 @@ async def build_number_message(
 
             return None
 
-        parts = [
-            header,
+        details_parts = [
             format_offers(number, price, result.offers),
         ]
 
-        stats_parts = []
-
         if stats:
 
-            stats_parts.append(
+            details_parts.append(
                 build_stats_block(
                     mask=f"*{stats['digits']}**",
                     stats=stats,
@@ -239,7 +231,7 @@ async def build_number_message(
                 f"{letters[0]}***{letters[1]}{letters[2]}"
             )
 
-            stats_parts.append(
+            details_parts.append(
                 build_stats_block(
                     mask=letter_mask,
                     stats=letter_stats,
@@ -247,92 +239,40 @@ async def build_number_message(
                 )
             )
 
-        # Отдельный try/except: сбой поиска похожих (сеть/OLS/Ridge/
-        # бустинг) не должен убивать всё сообщение — просто не будет
-        # этого блока (см. внешний except ниже, который иначе съел бы
-        # уже готовый message целиком).
+        # Отдельный try/except: сбой референсной модели не должен
+        # убивать всё сообщение — просто не будет этой строки (см.
+        # внешний except ниже, который иначе съел бы уже готовый
+        # message целиком).
         try:
 
-            ensemble = await ensemble_estimate_and_percentile(
-                number,
-                price,
-                digit_stats=stats,
-                letter_stats=letter_stats,
-            )
+            reference = predict_reference_price(number)
 
-            if ensemble["ensemble_price"] is not None:
+            if reference and reference.get("predicted_price") is not None:
 
-                market_valuation = price_valuation_icon(
-                    price, ensemble["ensemble_price"]
+                reference_valuation = price_valuation_icon(
+                    price, reference["predicted_price"]
                 )
 
-                ensemble_lines = [
-                    f"Рынок: {format_price(ensemble['ensemble_price'])}"
-                    f"   {market_valuation['icon']} {market_valuation['diff']}%"
-                ]
-
-                if ensemble["percentile"] is not None:
-
-                    percentile = ensemble["percentile"]
-
-                    if percentile > 50:
-                        percentile_icon = "🟢"
-                    elif percentile < 50:
-                        percentile_icon = "🔴"
-                    else:
-                        percentile_icon = "⚪"
-
-                    ensemble_lines.append(
-                        f"Дешевле {percentile}% номеров   {percentile_icon}"
-                    )
-
-                stats_parts.append("\n".join(ensemble_lines))
-
-        except Exception:
-
-            logger.exception(
-                "Ensemble estimate failed: %s",
-                number,
-            )
-
-        # Отдельный try/except по той же причине, что и ensemble выше:
-        # basenum.ru — сторонний сайт, недоступность не должна ронять
-        # уже собранное сообщение.
-        try:
-
-            async with httpx.AsyncClient(timeout=30) as http_client:
-
-                basenum_response = await http_client.post(
-                    f"{BASENUM_API_URL}/estimate",
-                    json={"number": number},
-                )
-
-                basenum_response.raise_for_status()
-
-                basenum_price = basenum_response.json().get("price")
-
-            if basenum_price is not None:
-
-                basenum_valuation = price_valuation_icon(
-                    price, basenum_price
-                )
-
-                stats_parts.append(
-                    f"Basenum рынок: {format_rub(basenum_price)}"
-                    f"   {basenum_valuation['icon']} {basenum_valuation['diff']}%"
+                details_parts.append(
+                    f"Цена: {format_price(reference['predicted_price'])}"
+                    f"   {reference_valuation['icon']} {reference_valuation['diff']}%."
                 )
 
         except Exception:
 
             logger.exception(
-                "Basenum estimate failed: %s",
+                "Reference price model failed: %s",
                 number,
             )
 
-        message = "\n\n".join(parts)
+        message = header
 
-        if stats_parts:
-            message += "\n\n" + "\n\n".join(stats_parts)
+        details = "\n\n".join(details_parts)
+
+        if details:
+            message += (
+                f"\n\n<blockquote expandable>{details}</blockquote>"
+            )
 
         return message
 

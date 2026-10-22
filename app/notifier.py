@@ -160,9 +160,11 @@ async def send_text(text: str):
     """
     Отправка готового текста сообщения в Telegram.
 
-    Текст уже полностью сформирован вызывающей стороной
-    (см. app/plate_ai/service.py::build_number_message) —
-    без HTML, ссылки Telegram подсвечивает сам.
+    Текст уже полностью сформирован вызывающей стороной (см.
+    app/plate_ai/service.py::build_number_message) и содержит
+    настоящий HTML (<blockquote expandable> для сворачиваемых
+    деталей) — все внешние/непредсказуемые куски (ссылки) уже
+    экранированы там же, parse_mode здесь обязателен.
     """
 
     async with httpx.AsyncClient(
@@ -174,6 +176,7 @@ async def send_text(text: str):
             data={
                 "chat_id": str(TARGET_CHAT_ID),
                 "text": text,
+                "parse_mode": "HTML",
                 "disable_web_page_preview": "true",
             },
         )
