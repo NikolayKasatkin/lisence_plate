@@ -83,10 +83,14 @@ def build_stats_block(
         else mask
     )
 
-    lines = [mask_line]
+    lines = [
+        mask_line,
+        f"Комбинаций: {stats['count']}",
+    ]
 
     median_line = (
         f"Медиана: {format_price(stats['median'])}"
+        f"  ({stats['median_number']})"
     )
 
     if valuation:
@@ -95,8 +99,13 @@ def build_stats_block(
         )
 
     lines.append(median_line)
-    lines.append(f"Мин: {format_price(stats['min'])}")
-    lines.append(f"Макс: {format_price(stats['max'])}")
+
+    lines.append(
+        f"Мин: {format_price(stats['min'])}  ({stats['min_number']})"
+    )
+    lines.append(
+        f"Макс: {format_price(stats['max'])}  ({stats['max_number']})"
+    )
 
     return "\n".join(lines)
 

@@ -54,6 +54,40 @@ AUTONOMERA777_URL = os.getenv(
 )
 
 
+def _price_stats_with_numbers(priced_offers: list[PriceOffer]) -> dict:
+    """
+    Медиана/мин/макс + номер объявления, давшего каждое из этих
+    значений — чтобы в сообщении было видно, на основе какого
+    конкретно номера посчитана каждая цифра, а не только саму цифру.
+
+    Для медианы при чётном количестве объявлений среднее двух
+    центральных цен не совпадает ни с одной реальной ценой — в этом
+    случае берём объявление с ценой, ближайшей к медиане (при
+    нечётном количестве это совпадает с точным совпадением).
+    """
+
+    prices = [offer.price for offer in priced_offers]
+    median_value = median(prices)
+
+    min_offer = min(priced_offers, key=lambda o: o.price)
+    max_offer = max(priced_offers, key=lambda o: o.price)
+    median_offer = min(
+        priced_offers,
+        key=lambda o: abs(o.price - median_value),
+    )
+
+    return {
+        "count": len(prices),
+        "median": int(median_value),
+        "median_number": median_offer.number,
+        "min": min_offer.price,
+        "min_number": min_offer.number,
+        "max": max_offer.price,
+        "max_number": max_offer.number,
+        "prices": sorted(prices),
+    }
+
+
 class PriceAggregator:
 
     async def get_letter_statistics(
@@ -159,11 +193,6 @@ class PriceAggregator:
             if not priced_offers:
                 return None
 
-            prices = [
-                x.price
-                for x in priced_offers
-            ]
-
             regions = sorted(
                 {
                     get_region(x.number)
@@ -175,14 +204,8 @@ class PriceAggregator:
 
             return {
                 "letters": letters,
-                "count": len(prices),
-                "median": int(
-                    median(prices)
-                ),
-                "min": min(prices),
-                "max": max(prices),
-                "prices": sorted(prices),
                 "regions": regions,
+                **_price_stats_with_numbers(priced_offers),
             }
 
         except Exception:
@@ -608,11 +631,6 @@ class PriceAggregator:
             if not priced_offers:
                 return None
 
-            prices = [
-                offer.price
-                for offer in priced_offers
-            ]
-
             regions = sorted(
                 {
                     get_region(offer.number)
@@ -624,20 +642,10 @@ class PriceAggregator:
 
             return {
                 "digits": digits,
-
-                "count": len(prices),
-
                 "specnomer_count": specnomer_count,
                 "autonomera_count": autonomera_count,
-
-                "median": int(
-                    median(prices)
-                ),
-
-                "min": min(prices),
-                "max": max(prices),
-                "prices": sorted(prices),
                 "regions": regions,
+                **_price_stats_with_numbers(priced_offers),
             }
 
         except Exception:
