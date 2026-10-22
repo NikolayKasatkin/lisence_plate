@@ -202,32 +202,6 @@ async def build_number_message(
             format_offers(number, price, result.offers),
         ]
 
-        if stats:
-
-            details_parts.append(
-                build_stats_block(
-                    mask=f"*{stats['digits']}**",
-                    stats=stats,
-                    valuation=valuation.get("digit"),
-                )
-            )
-
-        if letter_stats:
-
-            letters = letter_stats["letters"]
-
-            letter_mask = (
-                f"{letters[0]}***{letters[1]}{letters[2]}"
-            )
-
-            details_parts.append(
-                build_stats_block(
-                    mask=letter_mask,
-                    stats=letter_stats,
-                    valuation=valuation.get("letter"),
-                )
-            )
-
         # Отдельный try/except: сбой референсной модели не должен
         # убивать всё сообщение — просто не будет этой строки (см.
         # внешний except ниже, который иначе съел бы уже готовый
@@ -252,6 +226,32 @@ async def build_number_message(
             logger.exception(
                 "Reference price model failed: %s",
                 number,
+            )
+
+        if stats:
+
+            details_parts.append(
+                build_stats_block(
+                    mask=f"*{stats['digits']}**",
+                    stats=stats,
+                    valuation=valuation.get("digit"),
+                )
+            )
+
+        if letter_stats:
+
+            letters = letter_stats["letters"]
+
+            letter_mask = (
+                f"{letters[0]}***{letters[1]}{letters[2]}"
+            )
+
+            details_parts.append(
+                build_stats_block(
+                    mask=letter_mask,
+                    stats=letter_stats,
+                    valuation=valuation.get("letter"),
+                )
             )
 
         message = header
