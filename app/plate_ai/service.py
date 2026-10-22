@@ -243,7 +243,7 @@ async def build_number_message(
                 )
 
                 details_parts.append(
-                    f"Цена: {format_price(reference['predicted_price'])}"
+                    f"Рынок: {format_price(reference['predicted_price'])}"
                     f"   {reference_valuation['icon']} {reference_valuation['diff']}%"
                 )
 
