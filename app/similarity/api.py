@@ -12,6 +12,9 @@ from app.similarity import scoring_ridge
 from app.similarity.ensemble import ensemble_estimate
 from app.similarity.price_model import predict_price
 from app.similarity.price_model_v2 import predict_price as predict_price_v2
+from app.similarity.price_model_reference import (
+    predict_reference_price,
+)
 from app.similarity.scoring import (
     DEFAULT_LIMIT,
     DEFAULT_THRESHOLD,
@@ -335,6 +338,36 @@ async def predict_price_boosting_v2(request: PredictPriceRequest):
             detail=(
                 "Модель прогноза цены v2 не обучена или номер некорректен "
                 "(запустите app.scripts.train_price_model_v2)"
+            ),
+        )
+
+    return result
+
+
+@app.post("/predict-price-reference")
+async def predict_price_reference(request: PredictPriceRequest):
+    """
+    Внутренний, не для прод-потока: прогноз по CatBoost, обученному
+    на вручную проставленных реперных ценах (см. data/exports/ и
+    app/scripts/train_reference_catboost.py), а НЕ на спарсенных
+    ценах с сайтов, как /predict-price-boosting(-v2). Модель и
+    датасет только локальные — models/catboost_reference_model.cbm
+    на прод не выкладывается, порт сервиса не публикуется.
+
+    503, если модели нет на диске или номер/регион не поддержан
+    (только 13 кодов Москвы/области — см.
+    app/similarity/price_model_reference.py).
+    """
+
+    result = predict_reference_price(request.number)
+
+    if result is None:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Референсная модель не обучена, либо номер/регион "
+                "не поддержан (запустите "
+                "app.scripts.train_reference_catboost)"
             ),
         )
 

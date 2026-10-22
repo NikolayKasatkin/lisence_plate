@@ -9,3 +9,4 @@ beautifulsoup4
 python-multipart
 scikit-learn==1.5.2
 joblib==1.4.2
+catboost==1.2.10
