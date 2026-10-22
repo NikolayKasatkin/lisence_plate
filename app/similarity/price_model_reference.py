@@ -1,3 +1,4 @@
+import json
 import logging
 import math
 import os
@@ -9,12 +10,29 @@ logger = logging.getLogger(__name__)
 # Обучена на data/exports/plates_training_features (руками проставленные
 # реперные цены — см. app/scripts/train_reference_catboost.py), НЕ на
 # спарсенных ценах с сайтов, как price_model.py/price_model_v2.py.
-# models/ — тот же volume, что у них, но файла здесь не будет на
-# проде: датасет и модель собирались только локально.
+# Датасет собирался только локально, но модель (и lookup ниже) —
+# статические файлы, скопированные в models/ и на прод вручную (scp,
+# не через git — сама обучающая таблица в проде не нужна и её там
+# нет).
 MODEL_PATH = Path(
     os.getenv(
         "REFERENCE_PRICE_MODEL_PATH",
         "/app/models/catboost_reference_model.cbm",
+    )
+)
+
+# Точные совпадения (серия+номер+регион), которые реально есть в
+# обучающей таблице (plate_training_prices, только строки с ОБОИМИ
+# заполненными полями — "серия сама по себе"/"номер сам по себе" не
+# считаются, это не цена конкретного номера) — для них отдаём цену
+# из датасета напрямую, без прогона через модель: модель обучена со
+# сглаживанием (регуляризация против переобучения на редких
+# комбинациях), поэтому даже на знакомой строке она не обязана выдать
+# точно то же число, что было в обучении.
+LOOKUP_PATH = Path(
+    os.getenv(
+        "REFERENCE_PRICE_LOOKUP_PATH",
+        "/app/models/reference_price_lookup.json",
     )
 )
 
@@ -128,6 +146,7 @@ def extract_reference_features(number: str) -> dict | None:
 
 
 _model = None
+_lookup = None
 
 
 def _load():
@@ -156,6 +175,33 @@ def _load():
     return _model
 
 
+def _load_lookup() -> dict:
+    global _lookup
+
+    if _lookup is not None:
+        return _lookup
+
+    if not LOOKUP_PATH.exists():
+        logger.warning(
+            "Reference price lookup not found at %s — "
+            "exact-match short-circuit disabled",
+            LOOKUP_PATH,
+        )
+        _lookup = {}
+        return _lookup
+
+    with open(LOOKUP_PATH, encoding="utf-8") as f:
+        _lookup = json.load(f)
+
+    logger.info(
+        "Reference price lookup loaded from %s: %s записей",
+        LOOKUP_PATH,
+        len(_lookup),
+    )
+
+    return _lookup
+
+
 def predict_reference_price(number: str) -> dict | None:
     """
     Прогноз по модели, обученной на реперных точках (см. модуль-докстринг).
@@ -174,6 +220,22 @@ def predict_reference_price(number: str) -> dict | None:
 
     if not features:
         return None
+
+    lookup_key = (
+        f"{features['series']}|{features['digits']}|{features['region']}"
+    )
+
+    exact_price = _load_lookup().get(lookup_key)
+
+    if exact_price is not None:
+
+        return {
+            "number": features["number"],
+            "predicted_price": exact_price,
+            "letter_category": features["letter_category"],
+            "digit_category": features["digit_category"],
+            "source": "dataset",
+        }
 
     # Не берём features[name] по имени из CAT_FEATURES напрямую:
     # "number" в этом словаре — весь номер ("А111АА77", см. ниже), а
@@ -197,4 +259,5 @@ def predict_reference_price(number: str) -> dict | None:
         "predicted_price": round(math.exp(log_price)),
         "letter_category": features["letter_category"],
         "digit_category": features["digit_category"],
+        "source": "model",
     }
