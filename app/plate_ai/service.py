@@ -75,7 +75,15 @@ def build_stats_block(
     valuation: dict | None,
 ) -> str:
 
-    lines = [mask]
+    regions = stats.get("regions")
+
+    mask_line = (
+        f"{mask}{','.join(regions)}"
+        if regions
+        else mask
+    )
+
+    lines = [mask_line]
 
     median_line = (
         f"Медиана: {format_price(stats['median'])}"

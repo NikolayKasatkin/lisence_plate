@@ -29,7 +29,7 @@ from app.config import (
     ENABLE_DIGIT_MEDIAN,
 )
 
-from app.pricing.region_groups import get_autonomera_city
+from app.pricing.region_groups import get_autonomera_city, get_region
 
 from app.config import (
     ENABLE_LETTER_MEDIAN,
@@ -150,14 +150,28 @@ class PriceAggregator:
                 len(autonomera_offers),
             )
 
-            prices = [
-                x.price
+            priced_offers = [
+                x
                 for x in offers
                 if x.price
             ]
 
-            if not prices:
+            if not priced_offers:
                 return None
+
+            prices = [
+                x.price
+                for x in priced_offers
+            ]
+
+            regions = sorted(
+                {
+                    get_region(x.number)
+                    for x in priced_offers
+                    if get_region(x.number)
+                },
+                key=int,
+            )
 
             return {
                 "letters": letters,
@@ -168,6 +182,7 @@ class PriceAggregator:
                 "min": min(prices),
                 "max": max(prices),
                 "prices": sorted(prices),
+                "regions": regions,
             }
 
         except Exception:
@@ -584,14 +599,28 @@ class PriceAggregator:
                 elif offer.source == "Autonomera777":
                     autonomera_count += 1
 
-            prices = [
-                offer.price
+            priced_offers = [
+                offer
                 for offer in offers
                 if offer.price
             ]
 
-            if not prices:
+            if not priced_offers:
                 return None
+
+            prices = [
+                offer.price
+                for offer in priced_offers
+            ]
+
+            regions = sorted(
+                {
+                    get_region(offer.number)
+                    for offer in priced_offers
+                    if get_region(offer.number)
+                },
+                key=int,
+            )
 
             return {
                 "digits": digits,
@@ -608,6 +637,7 @@ class PriceAggregator:
                 "min": min(prices),
                 "max": max(prices),
                 "prices": sorted(prices),
+                "regions": regions,
             }
 
         except Exception:
