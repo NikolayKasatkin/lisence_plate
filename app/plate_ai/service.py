@@ -6,6 +6,7 @@ from app.pricing.aggregator import aggregator
 from app.config import ENABLE_REGION_FILTER, MIN_POST_PRICE
 
 from app.pricing.region_groups import (
+    get_region,
     is_allowed_region,
     is_supported_region,
 )
@@ -148,6 +149,19 @@ async def build_number_message(
 
         logger.info(
             "Skip low price: %s, price=%s",
+            number,
+            price,
+        )
+
+        return None
+
+    # Регион 790 (область нового образца) — отдельно отсекаем даже
+    # больше, чем обычный MIN_POST_PRICE: там регулярно попадаются
+    # объявления дешевле 99 000 ₽, которые не представляют интереса.
+    if get_region(number) == "790" and price < 99000:
+
+        logger.info(
+            "Skip region 790 below 99000: %s, price=%s",
             number,
             price,
         )
